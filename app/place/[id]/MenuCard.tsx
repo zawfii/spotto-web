@@ -8,10 +8,12 @@ import type { getPlaceExtras } from '@/lib/supabase';
 
 // Karta dań jak zakładka Menu w apce (components/PlaceMenu.tsx): sekcje zawsze rozwinięte,
 // dania ze zdjęciem w siatce kafli, reszta jak drukowana karta, dotknięcie kafla otwiera danie.
+// Po przewinięciu u góry zostają nazwa lokalu i kategorie; aktywna kategoria idzie za przewijaniem.
 
 type Menu = Awaited<ReturnType<typeof getPlaceExtras>>['menu'];
 type Item = Menu['sections'][number]['items'][number];
 type Viewer = { section: string; items: Item[]; index: number };
+type StickyPlace = { name: string; image: string | null; rating: string | null };
 
 const GREEN = '#164938';
 const INK = '#03271a';
@@ -21,7 +23,9 @@ const CARD = '#eae5de';
 const HAIR = 'rgba(3,39,26,0.15)';
 const MANROPE = 'var(--font-manrope), sans-serif';
 const CHIPS_H = 52;
-// Na stronie lokalu dłuższa karta jest przycięta do „Pokaż całe menu”.
+// Wiersz z nazwą lokalu, który dokleja się nad kategoriami po przewinięciu.
+const NAME_H = 48;
+// Na stronie lokalu (poza wejściem z „Menu” w Google / kodu QR) dłuższa karta jest przycięta do „Pokaż całe menu”.
 const PREVIEW_ITEMS = 8;
 
 const count = (n: number, lang: MenuLang) =>
@@ -38,7 +42,9 @@ function localize(sections: Menu['sections'], lang: MenuLang): Menu['sections'] 
   }));
 }
 
-export function MenuCard({ menu: data, embedded = false, initialLang = 'pl' }: { menu: Menu; embedded?: boolean; initialLang?: MenuLang }) {
+export function MenuCard({ menu: data, preview = false, initialLang = 'pl', scores = {}, place }: {
+  menu: Menu; preview?: boolean; initialLang?: MenuLang; scores?: Record<string, string>; place?: StickyPlace;
+}) {
   // Przełącznik PL | EN tylko w lokalach z menu_en_places.
   const [lang, setLang] = useState<MenuLang>(data.en ? initialLang : 'pl');
   const menu = { ...data, sections: localize(data.sections, lang) };
@@ -48,8 +54,45 @@ export function MenuCard({ menu: data, embedded = false, initialLang = 'pl' }: {
   const [active, setActive] = useState(menu.sections[0]?.id);
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const total = menu.sections.reduce((n, sec) => n + sec.items.length, 0);
-  const [expanded, setExpanded] = useState(!embedded || total <= PREVIEW_ITEMS);
-  const H = embedded ? 'h3' : 'h2';
+  const [expanded, setExpanded] = useState(!preview || total <= PREVIEW_ITEMS);
+  const [stuck, setStuck] = useState(false);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const chipsRow = useRef<HTMLDivElement>(null);
+  const top = place ? NAME_H : 0;
+
+  useEffect(() => {
+    if (menu.sections.length < 2) return;
+    // Znacznik tuż nad paskiem kategorii: gdy ucieknie pod górną krawędź, pasek jest przyklejony.
+    const onStuck = new IntersectionObserver(
+      ([e]) => setStuck(!e.isIntersecting && e.boundingClientRect.top <= top + 1),
+      { rootMargin: `-${top + 1}px 0px 0px 0px` },
+    );
+    if (sentinel.current) onStuck.observe(sentinel.current);
+    // Aktywna jest sekcja, która przecina linię tuż pod paskiem.
+    // ponytail: linia liczona z wysokości okna przy wejściu; po obrocie telefonu przesunie się, aż do odświeżenia.
+    const line = top + CHIPS_H + 12;
+    const onSection = new IntersectionObserver(
+      (entries) => {
+        const hit = entries.find((e) => e.isIntersecting);
+        if (hit) setActive(hit.target.id.slice(5));
+      },
+      { rootMargin: `-${line}px 0px -${Math.max(0, window.innerHeight - line - 2)}px 0px` },
+    );
+    body.current?.querySelectorAll('section[id^="menu-"]').forEach((el) => onSection.observe(el));
+    return () => {
+      onStuck.disconnect();
+      onSection.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Aktywna kategoria zawsze widoczna w pasku (przy wielu sekcjach pasek się przewija).
+  useEffect(() => {
+    const row = chipsRow.current;
+    const chip = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (row && chip) row.scrollTo({ left: chip.offsetLeft - 16, behavior: 'smooth' });
+  }, [active]);
 
   function jumpTo(id: string) {
     setActive(id);
@@ -61,19 +104,41 @@ export function MenuCard({ menu: data, embedded = false, initialLang = 'pl' }: {
 
   return (
     <div lang={lang}>
-      {data.en && (
-        <div role="group" aria-label={t.langSwitch} style={st.langBar}>
-          {(['pl', 'en'] as const).map((l) => (
-            <button key={l} type="button" lang={l} aria-pressed={l === lang} onClick={() => setLang(l)} style={{ ...st.chip, ...st.langChip, ...(l === lang ? st.chipOn : null) }}>
-              {l === 'pl' ? 'Polski' : 'English'}
-            </button>
-          ))}
+      <div style={{ minHeight: 44, display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <h2 style={{ ...st.eyebrow, margin: 0 }}>MENU · {count(total, lang).toUpperCase()}</h2>
+          {menu.source && menu.source !== 'owner' && (
+            <span style={{ fontSize: 12, color: INK2 }}>
+              {menu.source === 'photo' ? t.fromPhoto : t.fromWebsite}
+              {date ? ` · ${t.asOf} ${date}` : ''}
+            </span>
+          )}
         </div>
-      )}
+        {data.en && (
+          <div role="group" aria-label={t.langSwitch} style={st.langBar}>
+            {(['pl', 'en'] as const).map((l) => (
+              <button key={l} type="button" lang={l} aria-pressed={l === lang} onClick={() => setLang(l)} style={{ ...st.langChip, ...(l === lang ? st.langOn : null) }}>
+                {l === 'pl' ? 'Polski' : 'English'}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
+      <div ref={sentinel} aria-hidden="true" />
       {menu.sections.length > 1 && (
-        <nav aria-label={t.sections} style={st.chipsBar}>
-          <div style={st.chips}>
+        <nav aria-label={t.sections} style={{ ...st.chipsBar, top, borderBottom: `1px solid ${stuck ? HAIR : 'transparent'}` }}>
+          {place && stuck && (
+            <div style={st.stuckName}>
+              {place.image && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={place.image} alt="" style={{ width: 32, height: 32, borderRadius: 8, objectFit: 'cover', flexShrink: 0 }} />
+              )}
+              <span style={{ flexGrow: 1, minWidth: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 16, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{place.name}</span>
+              <Score value={place.rating ?? undefined} />
+            </div>
+          )}
+          <div ref={chipsRow} style={st.chips}>
             {menu.sections.map((sec) => {
               const on = sec.id === active;
               return (
@@ -86,16 +151,18 @@ export function MenuCard({ menu: data, embedded = false, initialLang = 'pl' }: {
         </nav>
       )}
 
-      <div style={expanded ? undefined : st.clipped}>
+      <div ref={body} style={expanded ? undefined : st.clipped}>
         {menu.sections.map((sec) => {
           const photos = sec.items.filter((it) => it.image_url && !broken.has(it.id));
           const rows = sec.items.filter((it) => !photos.includes(it));
+          // „wege” przy każdej kawie to szum — gdy cała sekcja jest wege, mówimy to raz, w nagłówku.
+          const allVege = sec.items.length > 1 && sec.items.every((it) => it.is_vege);
           return (
-            <section key={sec.id} id={`menu-${sec.id}`} style={{ paddingTop: 24, scrollMarginTop: CHIPS_H + 8 }}>
+            <section key={sec.id} id={`menu-${sec.id}`} style={{ paddingTop: 24, scrollMarginTop: top + CHIPS_H + 8 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 12 }}>
-                <H style={{ ...st.sectionName, ...(embedded ? { fontSize: 20, lineHeight: '26px' } : null) }}>{sec.name}</H>
+                <h3 style={st.sectionName}>{sec.name}</h3>
                 <span style={{ fontSize: 13, color: INK2, flexShrink: 0 }}>
-                  {count(sec.items.length, lang)}
+                  {count(sec.items.length, lang)}{allVege ? ` · ${t.vege}` : ''}
                 </span>
               </div>
 
@@ -107,7 +174,7 @@ export function MenuCard({ menu: data, embedded = false, initialLang = 'pl' }: {
                         {/* Leniwe ładowanie: obrazek startuje po hydracji, więc onError zdąży się podpiąć. */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={it.image_url!} alt="" loading="lazy" onError={() => setBroken((prev) => new Set(prev).add(it.id))} style={st.cover} />
-                        <span aria-hidden="true" style={st.tileExpand}><ExpandIcon size={14} /></span>
+                        <Score value={scores[it.id]} style={{ position: 'absolute', left: 8, top: 8 }} />
                       </span>
                       <span style={st.tileName}>{it.name}</span>
                       {it.description && <span style={st.tileDesc}>{it.description}</span>}
@@ -121,6 +188,7 @@ export function MenuCard({ menu: data, embedded = false, initialLang = 'pl' }: {
                 <div key={it.id} style={{ padding: '10px 0' }}>
                   <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
                     <span style={st.rowName}>{it.name}</span>
+                    <Score value={scores[it.id]} style={{ marginBottom: 2 }} />
                     {Number(it.price) > 0 && (
                       <>
                         <span aria-hidden="true" style={st.leader} />
@@ -130,7 +198,7 @@ export function MenuCard({ menu: data, embedded = false, initialLang = 'pl' }: {
                   </div>
                   {it.description && <p style={st.rowDesc}>{it.description}</p>}
                   {!!it.allergens?.length && <p style={st.rowDesc}>{t.allergens}: {allergenText(it.allergens, lang)}</p>}
-                  <Tags item={it} lang={lang} />
+                  <Tags item={it} lang={lang} hideVege={allVege} />
                 </div>
               ))}
             </section>
@@ -145,22 +213,14 @@ export function MenuCard({ menu: data, embedded = false, initialLang = 'pl' }: {
         </button>
       )}
 
-      {(menu.source !== 'owner' || menu.url) && (
-        <div style={{ paddingTop: 20, display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {menu.source !== 'owner' && (
-            <span style={{ fontSize: 12, color: INK2 }}>
-              {menu.source === 'photo' ? t.fromPhoto : t.fromWebsite}
-              {date ? ` · ${t.asOf} ${date}` : ''}
-            </span>
-          )}
-          {menu.url && (
-            <a href={menu.url} target="_blank" rel="noopener noreferrer" style={st.footLink}>
-              {t.fullMenu}
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
-              </svg>
-            </a>
-          )}
+      {menu.url && (
+        <div style={{ paddingTop: 20, display: 'flex' }}>
+          <a href={menu.url} target="_blank" rel="noopener noreferrer" style={st.footLink}>
+            {t.fullMenu}
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+            </svg>
+          </a>
         </div>
       )}
 
@@ -169,13 +229,24 @@ export function MenuCard({ menu: data, embedded = false, initialLang = 'pl' }: {
   );
 }
 
-function Tags({ item, lang }: { item: Item; lang: MenuLang }) {
+// Ocena dania w Spoot (znaczek „S” niesie skalę 1–10) — tylko dla pozycji z `scores`.
+function Score({ value, style }: { value?: string; style?: CSSProperties }) {
+  if (!value) return null;
+  return (
+    <span role="img" aria-label={`Spoot: ${value}`} style={{ ...st.score, ...style }}>
+      <span aria-hidden="true">S</span><span aria-hidden="true">{value}</span>
+    </span>
+  );
+}
+
+function Tags({ item, lang, hideVege = false }: { item: Item; lang: MenuLang; hideVege?: boolean }) {
   const t = MENU_TEXT[lang];
   const spice = t.spice[item.spice_level ?? 0];
-  if (!item.is_vege && !spice) return null;
+  const vege = item.is_vege && !hideVege;
+  if (!vege && !spice) return null;
   return (
     <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-      {item.is_vege && <span style={{ ...st.tag, background: '#dcebd9', color: '#2e7d32' }}>{t.vege}</span>}
+      {vege && <span style={{ ...st.tag, background: '#dcebd9', color: '#2e7d32' }}>{t.vege}</span>}
       {spice && <span style={{ ...st.tag, background: '#ffe5d4', color: '#c9500c' }}>{spice}</span>}
     </div>
   );
@@ -300,31 +371,32 @@ const DARK = 'rgba(0,0,0,0.6)';
 const TOP = 'calc(8px + env(safe-area-inset-top))';
 
 const st: Record<string, CSSProperties> = {
-  chipsBar: { position: 'sticky', top: 0, zIndex: 5, background: CREAM, margin: '0 -16px', padding: '8px 0' },
+  chipsBar: { position: 'sticky', zIndex: 5, background: CREAM, margin: '0 -16px', padding: '8px 0' },
+  stuckName: { position: 'absolute', left: 0, right: 0, bottom: '100%', height: NAME_H, boxSizing: 'border-box', padding: '0 16px', background: CREAM, display: 'flex', alignItems: 'center', gap: 10 },
+  score: { flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 999, background: GREEN, color: '#fff', fontFamily: MANROPE, fontWeight: 700, fontSize: 12, lineHeight: '16px' },
   chips: { display: 'flex', gap: 8, overflowX: 'auto', padding: '0 16px', scrollbarWidth: 'none' },
   chip: {
     flexShrink: 0, minHeight: 36, padding: '0 14px', borderRadius: 999, border: 0, background: CARD, color: INK,
     fontFamily: MANROPE, fontWeight: 700, fontSize: 13, whiteSpace: 'nowrap', cursor: 'pointer',
   },
   chipOn: { background: INK, color: '#fff' },
-  langBar: { display: 'flex', justifyContent: 'flex-end', gap: 6, paddingTop: 4 },
-  langChip: { minHeight: 32, padding: '0 12px', fontSize: 12 },
+  // Przełącznik na zielonej pigułce jak „Lista | Mapa” w apce.
+  langBar: { flexShrink: 0, display: 'flex', gap: 2, padding: 4, borderRadius: 999, background: INK },
+  langChip: { minHeight: 34, padding: '0 12px', borderRadius: 999, border: 0, background: 'transparent', color: 'rgba(255,255,255,0.8)', fontFamily: MANROPE, fontWeight: 600, fontSize: 13, cursor: 'pointer' },
+  langOn: { background: 'rgba(255,255,255,0.18)', color: '#fff', fontWeight: 700 },
 
-  sectionName: { margin: 0, flexGrow: 1, minWidth: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 26, lineHeight: '34px', letterSpacing: -0.3 },
+  sectionName: { margin: 0, flexGrow: 1, minWidth: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 22, lineHeight: '28px', letterSpacing: -0.3 },
 
   grid: { display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 16, rowGap: 20, marginBottom: 8 },
   tile: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', minWidth: 0, padding: 0, border: 0, background: 'none', color: INK, textAlign: 'left', cursor: 'pointer', font: 'inherit' },
   tilePhoto: { position: 'relative', display: 'block', aspectRatio: '1 / 1', borderRadius: 16, overflow: 'hidden', background: CARD },
   cover: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
-  tileExpand: {
-    position: 'absolute', right: 8, bottom: 8, width: 28, height: 28, borderRadius: 14, background: DARK, color: '#fff',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-  },
   tileName: {
     marginTop: 10, fontFamily: MANROPE, fontWeight: 600, fontSize: 15, lineHeight: '20px',
     display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden',
   },
-  tileDesc: { marginTop: 2, fontSize: 12, lineHeight: '16px', color: INK2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  // Opis w pełnych liniach (do trzech) — ucięty „…” po pierwszej linii nic nie mówił; całość po dotknięciu kafla.
+  tileDesc: { marginTop: 2, fontSize: 12, lineHeight: '16px', color: INK2, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' },
   tilePrice: { marginTop: 6, fontFamily: MANROPE, fontWeight: 700, fontSize: 15, lineHeight: '20px' },
 
   rowName: { flexShrink: 1, minWidth: 0, fontFamily: MANROPE, fontWeight: 600, fontSize: 16, lineHeight: '22px' },
