@@ -176,7 +176,8 @@ function OptionsSheet({ ordering, dish, onClose, onAdd }: { ordering: Ordering; 
   const toggle = (gid: string, oid: string, max: number) =>
     setPicked((prev) => {
       const cur = prev[gid] ?? [];
-      if (max === 1) return { ...prev, [gid]: [oid] };
+      // Jedna opcja: kliknięcie wybranej w grupie nieobowiązkowej ją odznacza.
+      if (max === 1) return { ...prev, [gid]: cur.includes(oid) && !groups.find((g) => g.id === gid)?.required ? [] : [oid] };
       if (cur.includes(oid)) return { ...prev, [gid]: cur.filter((x) => x !== oid) };
       return cur.length >= max ? prev : { ...prev, [gid]: [...cur, oid] };
     });

@@ -238,7 +238,8 @@ export async function getOrdering(placeId: string): Promise<Ordering | null> {
       .eq('menu_sections.place_id', placeId)
       .eq('menu_sections.source', 'owner')
       .eq('is_available', true)
-      .eq('orderable', true),
+      .eq('orderable', true)
+      .gt('price', 0), // cena 0 = „u obsługi”, karta jej nie pokazuje
     supabase
       .from('option_groups')
       .select('id, name, required, max_choices, position, option_group_options(id, name, price_delta, is_available, position), menu_item_option_groups(item_id, position)')

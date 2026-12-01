@@ -136,11 +136,19 @@ export default function OrdersPage() {
     if (!placeId || !settings) return;
     const next = { ...settings, ...patch };
     setSettings(next);
-    const writes = [];
+    const writes: PromiseLike<{ error: unknown }>[] = [];
     if ('paused' in patch || 'prep' in patch) {
-      writes.push(supabase.from('venue_details').update({ orders_paused: next.paused, orders_prep_min: next.prep }).eq('place_id', placeId));
+      const { data: { session } } = await supabase.auth.getSession();
+      writes.push(callOrders({ action: 'venue', op: 'settings', place_id: placeId, paused: next.paused, prep_min: next.prep }, session?.access_token)
+        .then((r) => ({ error: r.ok ? null : r.error })));
     }
     if ('smsPhone' in patch) {
+      const digits = next.smsPhone.replace(/[\s()-]/g, '').replace(/^(\+|00)/, '');
+      const msisdn = digits.length === 9 ? `48${digits}` : digits;
+      if (next.smsPhone.trim() && !/^48\d{9}$/.test(msisdn)) {
+        setError('Podaj polski numer komórki, np. 600 123 456.');
+        return;
+      }
       writes.push(supabase.from('order_settings').upsert({ place_id: placeId, sms_phone: next.smsPhone.trim() || null, updated_at: new Date().toISOString() }));
     }
     const results = await Promise.all(writes);
@@ -312,6 +320,9 @@ export default function OrdersPage() {
           </label>
         </div>
         <p className="mt-3 text-[13px] text-spoot-ink2">SMS przychodzi przy każdym nowym zamówieniu, nawet gdy ta strona jest zamknięta.</p>
+        {!settings.smsPhone.trim() && (
+          <p role="alert" className="mt-2 font-display text-[13px] font-bold text-spoot-danger">Bez numeru nie dostaniesz SMS-a o zamówieniu — tylko dźwięk na tej stronie, gdy jest otwarta.</p>
+        )}
       </Card>
     </>
   );
