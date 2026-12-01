@@ -102,10 +102,11 @@ export default async function PlacePage({ params }: PlacePageProps) {
   const [place, { reviews, menu }, links, rawDeals] = await Promise.all([
     getPlaceData(params.id), getPlaceExtras(params.id), getPlaceLinks(params.id), getPlaceDeals(params.id),
   ]);
-  // Dzisiejsze promocje na górze, jak w apce. Dzień tygodnia po warszawsku — serwer chodzi w UTC.
+  // Widać dzisiejsze promocje, reszta pod „Promocje w inne dni”. Dzień tygodnia po warszawsku — serwer chodzi w UTC.
   const todayKey = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Europe/Warsaw' }).format(new Date()).toLowerCase();
   const isToday = (d: PlaceDeal) => !d.days_of_week.length || d.days_of_week.includes(todayKey);
-  const deals = [...rawDeals].sort((a, b) => Number(isToday(b)) - Number(isToday(a)));
+  const todayDeals = rawDeals.filter(isToday);
+  const otherDeals = rawDeals.filter(d => !isToday(d));
   const fonts = manrope.variable;
 
   if (!place) {
@@ -204,24 +205,16 @@ export default async function PlacePage({ params }: PlacePageProps) {
             <p style={{ margin: 0, fontSize: 15, lineHeight: '22px', color: INK2 }}>{place.editorial_summary}</p>
           )}
 
-          {deals.length > 0 && (
+          {rawDeals.length > 0 && (
             <section id="promocje" style={s.section}>
               <h2 style={s.h2}>Promocje</h2>
               <div style={{ background: CARD, borderRadius: 16, overflow: 'hidden' }}>
-                {deals.map((d, i) => (
-                  <div key={d.id} style={{ padding: '14px 16px', borderTop: i ? `1px solid ${HAIR}` : undefined, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
-                      <span style={{ flexGrow: 1, minWidth: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 15 }}>{d.dish_name}</span>
-                      <span style={{ flexShrink: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 15, color: GREEN }}>{menuPrice(d.price)}</span>
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 13, color: INK2 }}>
-                      {isToday(d) && <span style={s.todayBadge}>DZIŚ</span>}
-                      <span>{dealWhen(d)}</span>
-                      {d.original_price != null && <s style={{ opacity: 0.7 }}>{menuPrice(d.original_price)}</s>}
-                    </div>
-                    {d.description && <p style={{ margin: 0, fontSize: 13, lineHeight: '19px', color: INK2 }}>{d.description}</p>}
-                  </div>
-                ))}
+                {todayDeals.map((d, i) => <DealRow key={d.id} d={d} today first={i === 0} />)}
+                {otherDeals.length > 0 && (
+                  <ShowMore label={`Promocje w inne dni (${otherDeals.length})`} style={{ ...s.dealsMore, borderTop: todayDeals.length ? `1px solid ${HAIR}` : 'none' }}>
+                    {otherDeals.map((d, i) => <DealRow key={d.id} d={d} today={false} first={!todayDeals.length && i === 0} />)}
+                  </ShowMore>
+                )}
               </div>
             </section>
           )}
@@ -372,6 +365,23 @@ function dealWhen(d: PlaceDeal) {
   return d.start_time && d.end_time ? `${days} · ${d.start_time.slice(0, 5)}–${d.end_time.slice(0, 5)}` : days;
 }
 
+function DealRow({ d, today, first }: { d: PlaceDeal; today: boolean; first: boolean }) {
+  return (
+    <div style={{ padding: '14px 16px', borderTop: first ? undefined : `1px solid ${HAIR}`, display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
+        <span style={{ flexGrow: 1, minWidth: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 15 }}>{d.dish_name}</span>
+        <span style={{ flexShrink: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 15, color: GREEN }}>{menuPrice(d.price)}</span>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 13, color: INK2 }}>
+        {today && <span style={s.todayBadge}>DZIŚ</span>}
+        <span>{dealWhen(d)}</span>
+        {d.original_price != null && <s style={{ opacity: 0.7 }}>{menuPrice(d.original_price)}</s>}
+      </div>
+      {d.description && <p style={{ margin: 0, fontSize: 13, lineHeight: '19px', color: INK2 }}>{d.description}</p>}
+    </div>
+  );
+}
+
 function InfoRow({ icon, action, children }: { icon: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <div style={{ minHeight: 52, padding: '0 16px', display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -446,6 +456,10 @@ const s: Record<string, CSSProperties> = {
   ratingCount: { fontSize: 12, color: INK2 },
   rowAction: { padding: '14px 0 14px 8px', fontFamily: MANROPE, fontWeight: 700, fontSize: 13, color: GREEN, flexShrink: 0 },
   section: { display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 },
+  dealsMore: {
+    width: '100%', minHeight: 48, padding: '0 16px', border: 'none', background: 'transparent', textAlign: 'left',
+    color: GREEN, fontFamily: MANROPE, fontWeight: 700, fontSize: 14, cursor: 'pointer',
+  },
   todayBadge: { padding: '2px 8px', borderRadius: 999, background: GREEN, color: '#fff', fontFamily: MANROPE, fontWeight: 700, fontSize: 11, letterSpacing: 0.6 },
   h2: { margin: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 18 },
   ellipsis: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
