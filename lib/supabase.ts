@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { instagramUrl } from '@/lib/format';
-import { canOrderNow, type Ordering } from '@/lib/order';
+import { canOrderNow, parsePlaceHours, type Ordering } from '@/lib/order';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -231,7 +231,7 @@ export async function getOrdering(placeId: string): Promise<Ordering | null> {
     .eq('place_id', placeId)
     .maybeSingle();
   if (!v?.orders_enabled) return null;
-  const [items, groups] = await Promise.all([
+  const [items, groups, placeRow] = await Promise.all([
     supabase
       .from('menu_items')
       .select('id, price, menu_sections!inner(place_id, source)')
@@ -245,11 +245,14 @@ export async function getOrdering(placeId: string): Promise<Ordering | null> {
       .select('id, name, required, max_choices, position, option_group_options(id, name, price_delta, is_available, position), menu_item_option_groups(item_id, position)')
       .eq('place_id', placeId)
       .order('position'),
+    supabase.from('places').select('hours').eq('id', placeId).maybeSingle(),
   ]);
+  // Godziny ze strony lokalu mają pierwszeństwo (te widzi gość), panel tylko gdy ich brak — jak w funkcji orders.
+  const hours = parsePlaceHours(placeRow.data?.hours) ?? v.hours;
   const ordering: Ordering = {
     placeId,
     paused: !!v.orders_paused,
-    open: !v.orders_paused && canOrderNow(v.hours, v.orders_prep_min),
+    open: !v.orders_paused && canOrderNow(hours, v.orders_prep_min),
     prepMin: v.orders_prep_min,
     items: {},
     groups: {},

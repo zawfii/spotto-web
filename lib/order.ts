@@ -81,6 +81,63 @@ export function canOrderNow(hours: Record<string, DayHours> | null | undefined, 
   return false;
 }
 
+// Kopia z funkcji orders (repo Spoot: supabase/functions/orders/logic.ts) — zmieniaj w obu miejscach.
+const PL_DAYS: Record<string, string> = {
+  "poniedziałek": "mon", "wtorek": "tue", "środa": "wed", "czwartek": "thu", "piątek": "fri", "sobota": "sat", "niedziela": "sun",
+};
+const OSM_DAYS = ["mo", "tu", "we", "th", "fr", "sa", "su"];
+const ALL_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const RANGE = /(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/g;
+
+/** Godzina otwarcia z wielu przedziałów: najwcześniejsze otwarcie, najpóźniejsze zamknięcie. */
+function dayFrom(text: string): DayHours | null {
+  if (/zamkni|closed|\boff\b/i.test(text)) return { closed: true };
+  if (/całą dobę|24\s*h|24\/7/i.test(text)) return { open: "00:00", close: "24:00" };
+  const ranges = [...text.matchAll(RANGE)];
+  if (!ranges.length) return null;
+  // ponytail: przerwa w środku dnia (12–15, 17–22) liczona jako otwarte cały czas; rozbić, gdy trafi się taki lokal.
+  const pad = (h: string, m: string) => `${h.padStart(2, "0")}:${m}`;
+  return { open: pad(ranges[0][1], ranges[0][2]), close: pad(ranges[ranges.length - 1][3], ranges[ranges.length - 1][4]) };
+}
+
+/**
+ * Godziny pokazywane na stronie lokalu (places.hours, tekst): „09:30 – 19:00” (codziennie),
+ * „poniedziałek: 08:00–20:00; …; niedziela: Zamknięte” (Google) albo „Mo-Fr 07:00-17:00; Sa off” (OSM).
+ * null = nie da się odczytać — wtedy liczą się godziny z panelu (venue_details.hours).
+ */
+export function parsePlaceHours(text: string | null | undefined): Record<string, DayHours> | null {
+  if (!text || typeof text !== "string") return null;
+  const parts = text.split(";").map((p) => p.trim()).filter(Boolean);
+  const out: Record<string, DayHours> = {};
+  for (const part of parts) {
+    const lower = part.toLowerCase();
+    const pl = Object.keys(PL_DAYS).find((d) => lower.startsWith(d));
+    if (pl) {
+      const h = dayFrom(part.slice(part.indexOf(":") + 1));
+      if (h) out[PL_DAYS[pl]] = h;
+      continue;
+    }
+    const osm = lower.match(/^((?:mo|tu|we|th|fr|sa|su)(?:\s*-\s*(?:mo|tu|we|th|fr|sa|su))?(?:\s*,\s*(?:mo|tu|we|th|fr|sa|su)(?:\s*-\s*(?:mo|tu|we|th|fr|sa|su))?)*)\s+(.*)$/);
+    if (osm) {
+      const h = dayFrom(osm[2]);
+      if (!h) continue;
+      for (const span of osm[1].split(",")) {
+        const [a, b] = span.split("-").map((x) => OSM_DAYS.indexOf(x.trim()));
+        for (let i = a; i <= (b >= 0 ? b : a); i++) out[ALL_DAYS[i]] = h;
+      }
+      continue;
+    }
+    if (parts.length === 1) {
+      const h = dayFrom(part);
+      if (h) for (const d of ALL_DAYS) out[d] = h;
+    }
+  }
+  // Dni, których tekst nie wymienia, traktujemy jako zamknięte (np. „Mo-Fr 07:00-17:00”).
+  if (!Object.keys(out).length) return null;
+  for (const d of ALL_DAYS) out[d] ??= { closed: true };
+  return out;
+}
+
 /** „18:40” po warszawsku. */
 export const warsawTime = (iso: string) =>
   new Intl.DateTimeFormat('pl-PL', { timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
