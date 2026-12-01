@@ -3,7 +3,7 @@ import { cache, type CSSProperties, type ReactNode } from 'react';
 import { Manrope } from 'next/font/google';
 import Link from 'next/link';
 import { headers } from 'next/headers';
-import { getPlaceDeals, getPlaceExtras, getPlaceLinks, supabase, type PlaceDeal, type PlaceReview } from '@/lib/supabase';
+import { getOrdering, getPlaceDeals, getPlaceExtras, getPlaceLinks, supabase, type PlaceDeal, type PlaceReview } from '@/lib/supabase';
 import { pickMenuLang } from '@/lib/menu-lang';
 import { dishName, menuDishScores, menuPrice, ratingColor as circleColor, relativePl } from '@/lib/format';
 import { Wordmark } from '@/components/SpootLogo';
@@ -12,6 +12,7 @@ import { Avatar } from '@/components/ui';
 import { ShowMore } from '../../u/[username]/ProfileClient';
 import { Badges, PlaceCard, TodayHours } from './PlaceClient';
 import { MenuCard } from './MenuCard';
+import { OrderProvider } from './Order';
 
 // Tyle opinii widać od razu, reszta po „Pokaż wszystkie”.
 const VISIBLE_REVIEWS = 5;
@@ -131,7 +132,11 @@ export async function PlaceView({ params, menuFirst = false }: PlacePageProps & 
     );
   }
 
-  const [{ reviews, menu }, links, rawDeals] = await Promise.all([getExtras(place.id), getLinks(place.id), getPlaceDeals(place.id)]);
+  const [{ reviews, menu }, links, rawDeals, ordering] = await Promise.all([
+    getExtras(place.id), getLinks(place.id), getPlaceDeals(place.id),
+    // Zamawianie na odbiór tylko na karcie (link „Menu” z Google, kod QR) — tam jest koszyk.
+    menuFirst ? getOrdering(place.id) : Promise.resolve(null),
+  ]);
   // Widać dzisiejsze promocje, reszta pod „Promocje w inne dni”. Dzień tygodnia po warszawsku — serwer chodzi w UTC.
   const todayKey = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Europe/Warsaw' }).format(new Date()).toLowerCase();
   const isToday = (d: PlaceDeal) => !d.days_of_week.length || d.days_of_week.includes(todayKey);
@@ -264,15 +269,20 @@ export async function PlaceView({ params, menuFirst = false }: PlacePageProps & 
 
           {(menu.sections.length > 0 || menu.url) && (
             <section id="menu" style={s.section}>
-              {menu.sections.length > 0 ? (
-                <MenuCard
-                  menu={menu}
-                  preview={!menuFirst}
-                  initialLang={menu.en ? pickMenuLang(headers().get('accept-language')) : 'pl'}
-                  scores={menuDishScores(menu.sections.flatMap((sec) => sec.items), reviews)}
-                  place={{ name: place.name, image, rating: spootText }}
-                />
-              ) : (
+              {menu.sections.length > 0 ? (() => {
+                const card = (
+                  <MenuCard
+                    menu={menu}
+                    preview={!menuFirst}
+                    initialLang={menu.en ? pickMenuLang(headers().get('accept-language')) : 'pl'}
+                    scores={menuDishScores(menu.sections.flatMap((sec) => sec.items), reviews)}
+                    place={{ name: place.name, image, rating: spootText }}
+                  />
+                );
+                return ordering && menu.source === 'owner'
+                  ? <OrderProvider ordering={ordering} place={{ name: place.name, address }}>{card}</OrderProvider>
+                  : card;
+              })() : (
                 <>
                   <h2 style={s.h2}>Menu</h2>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>

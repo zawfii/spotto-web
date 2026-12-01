@@ -118,6 +118,7 @@ export function NavIcon({ children }: { children: ReactNode }) {
 export const NAV_ICONS = {
   home: <><rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" /></>,
   menu: <path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2 2-3 4.5-3 8h3" />,
+  bag: <><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z" /><path d="M9 8V6.5a3 3 0 0 1 6 0V8" /></>,
   stats: <path d="M5 20V10M11 20V4M17 20v-7M2 20h20" />,
   star: <path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1-5.4-2.9-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z" />,
   store: <path d="M4 10v10h16V10M3 10l2-6h14l2 6M10 20v-5h4v5" />,

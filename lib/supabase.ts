@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { instagramUrl } from '@/lib/format';
+import { canOrderNow, type Ordering } from '@/lib/order';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -220,4 +221,52 @@ export async function getPlaceExtras(placeId: string) {
       en: !!en.data,
     },
   };
+}
+
+// Zamawianie na odbiór z karty lokalu (lib/order.ts). null = lokal nie przyjmuje zamówień przez Spoot.
+export async function getOrdering(placeId: string): Promise<Ordering | null> {
+  const { data: v } = await supabase
+    .from('venue_details')
+    .select('orders_enabled, orders_paused, orders_prep_min, hours')
+    .eq('place_id', placeId)
+    .maybeSingle();
+  if (!v?.orders_enabled) return null;
+  const [items, groups] = await Promise.all([
+    supabase
+      .from('menu_items')
+      .select('id, price, menu_sections!inner(place_id, source)')
+      .eq('menu_sections.place_id', placeId)
+      .eq('menu_sections.source', 'owner')
+      .eq('is_available', true)
+      .eq('orderable', true),
+    supabase
+      .from('option_groups')
+      .select('id, name, required, max_choices, position, option_group_options(id, name, price_delta, is_available, position), menu_item_option_groups(item_id, position)')
+      .eq('place_id', placeId)
+      .order('position'),
+  ]);
+  const ordering: Ordering = {
+    placeId,
+    paused: !!v.orders_paused,
+    open: !v.orders_paused && canOrderNow(v.hours, v.orders_prep_min),
+    prepMin: v.orders_prep_min,
+    items: {},
+    groups: {},
+  };
+  for (const it of items.data ?? []) ordering.items[it.id] = { price: Number(it.price), groups: [] };
+  const links: { item_id: string; group_id: string; position: number }[] = [];
+  for (const g of groups.data ?? []) {
+    ordering.groups[g.id] = {
+      id: g.id,
+      name: g.name,
+      required: g.required,
+      max_choices: g.max_choices,
+      options: [...(g.option_group_options ?? [])]
+        .sort((a, b) => a.position - b.position)
+        .map((o) => ({ id: o.id, name: o.name, price_delta: Number(o.price_delta), is_available: o.is_available })),
+    };
+    for (const l of g.menu_item_option_groups ?? []) links.push({ item_id: l.item_id, group_id: g.id, position: l.position });
+  }
+  for (const l of links.sort((a, b) => a.position - b.position)) ordering.items[l.item_id]?.groups.push(l.group_id);
+  return ordering;
 }

@@ -5,6 +5,7 @@ import { menuPrice, pluralPl } from '@/lib/format';
 import { allergenLabels } from '@/lib/owner';
 import { MENU_TEXT, allergenLabelsEn, type MenuLang } from '@/lib/menu-lang';
 import type { getPlaceExtras } from '@/lib/supabase';
+import { AddButton } from './Order';
 
 // Karta dań jak zakładka Menu w apce (components/PlaceMenu.tsx): sekcje zawsze rozwinięte,
 // dania ze zdjęciem w siatce kafli, reszta jak drukowana karta, dotknięcie kafla otwiera danie.
@@ -169,7 +170,8 @@ export function MenuCard({ menu: data, preview = false, initialLang = 'pl', scor
               {photos.length > 0 && (
                 <div style={st.grid}>
                   {photos.map((it, i) => (
-                    <button key={it.id} type="button" onClick={() => setViewer({ section: sec.name, items: photos, index: i })} aria-label={`${it.name} — ${t.showPhoto}`} style={st.tile}>
+                    <div key={it.id} style={{ position: 'relative', minWidth: 0, display: 'flex' }}>
+                    <button type="button" onClick={() => setViewer({ section: sec.name, items: photos, index: i })} aria-label={`${it.name} — ${t.showPhoto}`} style={{ ...st.tile, flexGrow: 1 }}>
                       <span style={st.tilePhoto}>
                         {/* Leniwe ładowanie: obrazek startuje po hydracji, więc onError zdąży się podpiąć. */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -180,12 +182,16 @@ export function MenuCard({ menu: data, preview = false, initialLang = 'pl', scor
                       {it.description && <span style={st.tileDesc}>{it.description}</span>}
                       {Number(it.price) > 0 && <span style={st.tilePrice}>{menuPrice(it.price)}</span>}
                     </button>
+                    {/* Zamawianie na odbiór (Order.tsx) — tylko w OrderProvider, poza nim nic. */}
+                    <AddButton dish={it} style={{ position: 'absolute', right: 8, top: 8 }} />
+                    </div>
                   ))}
                 </div>
               )}
 
               {rows.map((it) => (
-                <div key={it.id} style={{ padding: '10px 0' }}>
+                <div key={it.id} style={{ padding: '10px 0', display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{ flexGrow: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
                     <span style={st.rowName}>{it.name}</span>
                     <Score value={scores[it.id]} style={{ marginBottom: 2 }} />
@@ -199,6 +205,8 @@ export function MenuCard({ menu: data, preview = false, initialLang = 'pl', scor
                   {it.description && <p style={st.rowDesc}>{it.description}</p>}
                   {!!it.allergens?.length && <p style={st.rowDesc}>{t.allergens}: {allergenText(it.allergens, lang)}</p>}
                   <Tags item={it} lang={lang} hideVege={allVege} />
+                </div>
+                <AddButton dish={it} />
                 </div>
               ))}
             </section>
