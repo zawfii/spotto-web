@@ -382,8 +382,9 @@ export async function PlaceView({ params, menuFirst = false }: PlacePageProps & 
       <AppBridge
         content={{
           appPath: `place-detail?id=${encodeURIComponent(place.id)}`,
-          barTitle: menuFirst ? 'Smakowało? Oceń w Spoot' : `${place.name} czeka w Spoot`,
-          barText: menuFirst ? `Zapisz ${place.name} i oceń, co zjesz.` : 'Zapisz to miejsce i oceń, co zjesz.',
+          // Krótki tytuł — obok przycisku mieści się ok. 18 znaków.
+          barTitle: menuFirst ? 'Zapisz w Spoot' : `${place.name} czeka w Spoot`,
+          barText: menuFirst ? 'Oceń potem, co zjesz — w skali 1–10.' : 'Zapisz to miejsce i oceń, co zjesz.',
           // Z karty: „Zapisz” od razu pyta, jak otworzyć (pobierz / mam już Spoot / wróć do karty).
           barLabel: menuFirst ? 'Zapisz' : undefined,
           stayLabel: menuFirst ? 'Wróć do karty' : undefined,
