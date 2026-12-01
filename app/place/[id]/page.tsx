@@ -3,9 +3,9 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Manrope } from 'next/font/google';
 import Link from 'next/link';
 import { headers } from 'next/headers';
-import { getPlaceExtras, getPlaceLinks, supabase, type PlaceReview } from '@/lib/supabase';
+import { getPlaceDeals, getPlaceExtras, getPlaceLinks, supabase, type PlaceDeal, type PlaceReview } from '@/lib/supabase';
 import { pickMenuLang } from '@/lib/menu-lang';
-import { dishName, ratingColor as circleColor, relativePl } from '@/lib/format';
+import { dishName, menuPrice, ratingColor as circleColor, relativePl } from '@/lib/format';
 import { Wordmark } from '@/components/SpootLogo';
 import { AppBridge, OpenAppButton, StoreLink } from '@/components/AppBridge';
 import { Avatar } from '@/components/ui';
@@ -99,7 +99,13 @@ function ratingColor(v: number) {
 }
 
 export default async function PlacePage({ params }: PlacePageProps) {
-  const [place, { reviews, menu }, links] = await Promise.all([getPlaceData(params.id), getPlaceExtras(params.id), getPlaceLinks(params.id)]);
+  const [place, { reviews, menu }, links, rawDeals] = await Promise.all([
+    getPlaceData(params.id), getPlaceExtras(params.id), getPlaceLinks(params.id), getPlaceDeals(params.id),
+  ]);
+  // Dzisiejsze promocje na górze, jak w apce. Dzień tygodnia po warszawsku — serwer chodzi w UTC.
+  const todayKey = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Europe/Warsaw' }).format(new Date()).toLowerCase();
+  const isToday = (d: PlaceDeal) => !d.days_of_week.length || d.days_of_week.includes(todayKey);
+  const deals = [...rawDeals].sort((a, b) => Number(isToday(b)) - Number(isToday(a)));
   const fonts = manrope.variable;
 
   if (!place) {
@@ -196,6 +202,28 @@ export default async function PlacePage({ params }: PlacePageProps) {
 
           {place.editorial_summary && (
             <p style={{ margin: 0, fontSize: 15, lineHeight: '22px', color: INK2 }}>{place.editorial_summary}</p>
+          )}
+
+          {deals.length > 0 && (
+            <section id="promocje" style={s.section}>
+              <h2 style={s.h2}>Promocje</h2>
+              <div style={{ background: CARD, borderRadius: 16, overflow: 'hidden' }}>
+                {deals.map((d, i) => (
+                  <div key={d.id} style={{ padding: '14px 16px', borderTop: i ? `1px solid ${HAIR}` : undefined, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
+                      <span style={{ flexGrow: 1, minWidth: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 15 }}>{d.dish_name}</span>
+                      <span style={{ flexShrink: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 15, color: GREEN }}>{menuPrice(d.price)}</span>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 13, color: INK2 }}>
+                      {isToday(d) && <span style={s.todayBadge}>DZIŚ</span>}
+                      <span>{dealWhen(d)}</span>
+                      {d.original_price != null && <s style={{ opacity: 0.7 }}>{menuPrice(d.original_price)}</s>}
+                    </div>
+                    {d.description && <p style={{ margin: 0, fontSize: 13, lineHeight: '19px', color: INK2 }}>{d.description}</p>}
+                  </div>
+                ))}
+              </div>
+            </section>
           )}
 
           {(menu.sections.length > 0 || menu.url) && (
@@ -332,6 +360,18 @@ export default async function PlacePage({ params }: PlacePageProps) {
   );
 }
 
+const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const DAY_PL = ['pon', 'wt', 'śr', 'czw', 'pt', 'sob', 'nd'];
+
+// „śr”, „pon–sob · 16:00–19:00”, „pt, nd”; komplet dni = „codziennie”.
+function dealWhen(d: PlaceDeal) {
+  const idx = DAY_KEYS.flatMap((k, i) => (d.days_of_week.includes(k) ? [i] : []));
+  const days = !idx.length || idx.length === 7 ? 'codziennie'
+    : idx.length > 2 && idx[idx.length - 1] - idx[0] === idx.length - 1 ? `${DAY_PL[idx[0]]}–${DAY_PL[idx[idx.length - 1]]}`
+    : idx.map(i => DAY_PL[i]).join(', ');
+  return d.start_time && d.end_time ? `${days} · ${d.start_time.slice(0, 5)}–${d.end_time.slice(0, 5)}` : days;
+}
+
 function InfoRow({ icon, action, children }: { icon: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <div style={{ minHeight: 52, padding: '0 16px', display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -406,6 +446,7 @@ const s: Record<string, CSSProperties> = {
   ratingCount: { fontSize: 12, color: INK2 },
   rowAction: { padding: '14px 0 14px 8px', fontFamily: MANROPE, fontWeight: 700, fontSize: 13, color: GREEN, flexShrink: 0 },
   section: { display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 },
+  todayBadge: { padding: '2px 8px', borderRadius: 999, background: GREEN, color: '#fff', fontFamily: MANROPE, fontWeight: 700, fontSize: 11, letterSpacing: 0.6 },
   h2: { margin: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 18 },
   ellipsis: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
 };

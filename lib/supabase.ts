@@ -131,6 +131,23 @@ export type PlaceMenuSection = {
   }[];
 };
 
+export type PlaceDeal = {
+  id: string; dish_name: string; description: string | null; price: number; original_price: number | null;
+  days_of_week: string[]; start_time: string | null; end_time: string | null;
+};
+
+// Promocje lokalu, jak lista ofert na karcie lokalu w apce (app/place-detail.tsx). RLS przepuszcza tylko
+// zatwierdzone i niewygasłe; lunch (kind='lunch') to nie promocja.
+export async function getPlaceDeals(placeId: string): Promise<PlaceDeal[]> {
+  const { data } = await supabase
+    .from('deals')
+    .select('id, dish_name, description, price, original_price, days_of_week, start_time, end_time')
+    .eq('place_id', placeId)
+    .eq('kind', 'promo')
+    .order('created_at', { ascending: true });
+  return (data ?? []) as PlaceDeal[];
+}
+
 // Opinie i menu lokalu — jak app/place-ratings.tsx i hooks/useMenu.ts w apce. Oceny grupowe ukrywa RLS.
 export async function getPlaceExtras(placeId: string) {
   const [ratings, menu, link, venue, en] = await Promise.all([
