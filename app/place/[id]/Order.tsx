@@ -122,11 +122,12 @@ export function OrderProvider({ ordering, place, children }: { ordering: Orderin
 }
 
 function Banner({ ordering }: { ordering: Ordering }) {
-  const [title, text] = ordering.open
-    ? ['Zamów na odbiór', `Gotowe za ok. ${ordering.prepMin} min · płacisz w lokalu`]
-    : ordering.paused
-      ? ['Zamówienia chwilowo wstrzymane', 'Lokal ma teraz duży ruch. Zajrzyj za chwilę.']
-      : ['Zamówisz, gdy lokal będzie otwarty', 'Godziny otwarcia są niżej na stronie.'];
+  // Poza godzinami zawsze „zamknięte” — nawet gdy lokal ma też wstrzymane zamówienia.
+  const [title, text] = ordering.closed
+    ? [ordering.closed.title, ordering.closed.text]
+    : ordering.open
+      ? ['Zamów na odbiór', `Gotowe za ok. ${ordering.prepMin} min · płacisz w lokalu`]
+      : ['Zamówienia chwilowo wstrzymane', 'Lokal teraz nie przyjmuje zamówień przez Spoot. Zajrzyj później.'];
   return (
     <section aria-label="Zamawianie" style={{ marginBottom: 16, padding: '14px 16px', borderRadius: 16, background: CARD, display: 'flex', alignItems: 'center', gap: 12 }}>
       <span aria-hidden="true" style={{ flexShrink: 0, width: 44, height: 44, borderRadius: 999, background: ordering.open ? INK : CHIP, color: ordering.open ? '#fff' : INK, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

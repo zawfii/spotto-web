@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { instagramUrl } from '@/lib/format';
-import { canOrderNow, parsePlaceHours, type Ordering } from '@/lib/order';
+import { canOrderNow, closedNotice, parsePlaceHours, type Ordering } from '@/lib/order';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -253,6 +253,8 @@ export async function getOrdering(placeId: string): Promise<Ordering | null> {
     placeId,
     paused: !!v.orders_paused,
     open: !v.orders_paused && canOrderNow(hours, v.orders_prep_min),
+    // Poza godzinami baner mówi „zamknięte” (nawet gdy zamówienia są też wstrzymane).
+    closed: canOrderNow(hours, v.orders_prep_min) ? null : closedNotice(hours),
     prepMin: v.orders_prep_min,
     items: {},
     groups: {},

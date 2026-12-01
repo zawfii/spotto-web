@@ -8,6 +8,8 @@ export type Ordering = {
   placeId: string;
   open: boolean;
   paused: boolean;
+  /** Poza godzinami (albo za blisko zamknięcia): tekst „od kiedy” do baneru, np. „Zamówisz jutro od 9:30.” */
+  closed: { title: string; text: string } | null;
   prepMin: number;
   /** Dania, które da się zamówić: cena i id przypiętych grup wyborów (w kolejności). */
   items: Record<string, { price: number; groups: string[] }>;
@@ -141,3 +143,36 @@ export function parsePlaceHours(text: string | null | undefined): Record<string,
 /** „18:40” po warszawsku. */
 export const warsawTime = (iso: string) =>
   new Intl.DateTimeFormat('pl-PL', { timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+
+const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const ON_DAY: Record<string, string> = {
+  mon: 'w poniedziałek', tue: 'we wtorek', wed: 'w środę', thu: 'w czwartek', fri: 'w piątek', sat: 'w sobotę', sun: 'w niedzielę',
+};
+const hhmm = (s: string) => s.replace(/^0(\d)/, '$1');
+
+/** Baner poza godzinami: „Lokal jest teraz zamknięty” + najbliższe otwarcie (dziś / jutro / w sobotę). */
+export function closedNotice(hours: Record<string, DayHours> | null | undefined, now = new Date()): { title: string; text: string } {
+  const fallback = { title: 'Lokal jest teraz zamknięty', text: 'Zamówisz, gdy lokal będzie otwarty.' };
+  if (!hours) return fallback;
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  const day = DAY_KEYS[get('weekday')];
+  const minutes = Number(get('hour')) * 60 + Number(get('minute'));
+  const today = hours[day];
+  if (today && !today.closed && today.open && today.close) {
+    const open = toMin(today.open);
+    let close = toMin(today.close);
+    if (close <= open) close += 1440;
+    if (minutes < open) return { title: 'Lokal jest teraz zamknięty', text: `Zamówisz dziś od ${hhmm(today.open)}.` };
+    if (minutes < close) return { title: 'Lokal zaraz zamyka', text: 'Na zamówienie na odbiór jest już za późno.' };
+  }
+  const start = WEEK.indexOf(day);
+  for (let i = 1; i <= 7; i++) {
+    const d = WEEK[(start + i) % 7];
+    const h = hours[d];
+    if (h && !h.closed && h.open) {
+      return { title: 'Lokal jest teraz zamknięty', text: `Zamówisz ${i === 1 ? 'jutro' : ON_DAY[d]} od ${hhmm(h.open)}.` };
+    }
+  }
+  return fallback;
+}
