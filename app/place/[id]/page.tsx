@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import type { CSSProperties, ReactNode } from 'react';
+import { cache, type CSSProperties, type ReactNode } from 'react';
 import { Manrope } from 'next/font/google';
 import Link from 'next/link';
 import { headers } from 'next/headers';
@@ -38,12 +38,16 @@ interface PlacePageProps {
 
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: CREAM };
 
-async function getPlaceData(id: string) {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Adres to /place/<uuid> albo /place/<slug>/menu (places.slug — lokale promowane w Google).
+// cache(): metadane i strona pytają bazę raz na wejście.
+const getPlaceData = cache(async (key: string) => {
   try {
     const { data, error } = await supabase
       .from('places')
-      .select('id, name, category, venue_type, district, address, phone, hours, price_range, image_url, avg_spotto_rating, spotto_ratings_count, editorial_summary, tags, atmosphere, lat, lng')
-      .eq('id', id)
+      .select('id, slug, name, category, venue_type, district, address, phone, hours, price_range, image_url, avg_spotto_rating, spotto_ratings_count, editorial_summary, tags, atmosphere, lat, lng')
+      .eq(UUID.test(key) ? 'id' : 'slug', key)
       .maybeSingle();
 
     if (error || !data) return null;
@@ -52,21 +56,38 @@ async function getPlaceData(id: string) {
     console.error('Error fetching place:', err);
     return null;
   }
-}
+});
+const getExtras = cache(getPlaceExtras);
+const getLinks = cache(getPlaceLinks);
+
+// Jeden adres dla Google, choć ta sama strona żyje też pod /place/<uuid>/menu (kod QR).
+const canonicalUrl = (place: { id: string; slug: string | null }) =>
+  place.slug ? `https://spootme.pl/place/${place.slug}/menu` : `https://spootme.pl/place/${place.id}`;
+
+const shortAddress = (address: string | null) => (address ? address.replace(/,\s*(Poland|Polska)$/, '') : null);
 
 export async function generateMetadata({ params }: PlacePageProps): Promise<Metadata> {
-  const [place, links] = await Promise.all([getPlaceData(params.id), getPlaceLinks(params.id)]);
+  const place = await getPlaceData(params.id);
 
   if (!place) {
     return { title: 'Miejsce nie znalezione - Spoot' };
   }
 
+  const [links, { menu }] = await Promise.all([getLinks(place.id), getExtras(place.id)]);
+  // Z kartą: „menu” w tytule i pierwsze pozycje w opisie — tak ludzie tego szukają.
+  const dishes = menu.sections.flatMap((sec) => sec.items.map((it) => it.name));
+  const title = dishes.length ? `${place.name} — menu i ceny | Spoot` : `${place.name} - Spoot`;
+  const description = dishes.length
+    ? `Menu ${place.name} z cenami: ${dishes.slice(0, 4).join(', ')} i więcej. ${shortAddress(place.address) ?? place.district ?? ''}`.trim()
+    : place.editorial_summary || `${place.name} · ${place.category} · ${place.district}`;
+
   return {
-    title: `${place.name} - Spoot`,
-    description: place.editorial_summary || `${place.name} · ${place.category} · ${place.district}`,
+    title,
+    description,
+    alternates: { canonical: canonicalUrl(place) },
     openGraph: {
-      title: `${place.name} - Spoot`,
-      description: place.editorial_summary || `${place.name} · ${place.category} · ${place.district}`,
+      title,
+      description,
       images: links.cover || place.image_url ? [{ url: links.cover || place.image_url }] : [],
       type: 'website',
     },
@@ -99,14 +120,7 @@ function ratingColor(v: number) {
 }
 
 export default async function PlacePage({ params }: PlacePageProps) {
-  const [place, { reviews, menu }, links, rawDeals] = await Promise.all([
-    getPlaceData(params.id), getPlaceExtras(params.id), getPlaceLinks(params.id), getPlaceDeals(params.id),
-  ]);
-  // Widać dzisiejsze promocje, reszta pod „Promocje w inne dni”. Dzień tygodnia po warszawsku — serwer chodzi w UTC.
-  const todayKey = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Europe/Warsaw' }).format(new Date()).toLowerCase();
-  const isToday = (d: PlaceDeal) => !d.days_of_week.length || d.days_of_week.includes(todayKey);
-  const todayDeals = rawDeals.filter(isToday);
-  const otherDeals = rawDeals.filter(d => !isToday(d));
+  const place = await getPlaceData(params.id);
   const fonts = manrope.variable;
 
   if (!place) {
@@ -122,12 +136,19 @@ export default async function PlacePage({ params }: PlacePageProps) {
     );
   }
 
+  const [{ reviews, menu }, links, rawDeals] = await Promise.all([getExtras(place.id), getLinks(place.id), getPlaceDeals(place.id)]);
+  // Widać dzisiejsze promocje, reszta pod „Promocje w inne dni”. Dzień tygodnia po warszawsku — serwer chodzi w UTC.
+  const todayKey = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Europe/Warsaw' }).format(new Date()).toLowerCase();
+  const isToday = (d: PlaceDeal) => !d.days_of_week.length || d.days_of_week.includes(todayKey);
+  const todayDeals = rawDeals.filter(isToday);
+  const otherDeals = rawDeals.filter(d => !isToday(d));
+
   const meta = [place.district, place.venue_type && place.venue_type !== place.category ? place.venue_type : null, place.category]
     .filter(Boolean)
     .join(' · ');
   const spoot = place.avg_spotto_rating != null ? Number(place.avg_spotto_rating) : null;
   const spootText = spoot != null ? spoot.toFixed(1) : null;
-  const address = place.address ? String(place.address).replace(/,\s*(Poland|Polska)$/, '') : null;
+  const address = shortAddress(place.address);
   const atmosphere: string[] = place.atmosphere ?? [];
 
   const image: string | null = links.cover || place.image_url || null;
@@ -136,6 +157,32 @@ export default async function PlacePage({ params }: PlacePageProps) {
   const coords = place.lat != null && place.lng != null ? { lat: Number(place.lat), lng: Number(place.lng) } : null;
   const mapsQuery = address ? `${place.name}, ${place.address}` : `${coords?.lat},${coords?.lng}`;
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`;
+
+  // Dane dla Google (schema.org): lokal z kartą i cenami; sameAs wiąże tę stronę z oficjalną stroną i Instagramem lokalu.
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'FoodEstablishment',
+    name: place.name,
+    url: canonicalUrl(place),
+    image: image ?? undefined,
+    address: address ?? undefined,
+    telephone: place.phone ?? undefined,
+    geo: coords ? { '@type': 'GeoCoordinates', latitude: coords.lat, longitude: coords.lng } : undefined,
+    sameAs: [links.website?.startsWith('/') ? `https://spootme.pl${links.website}` : links.website, links.instagram].filter(Boolean),
+    hasMenu: menu.sections.length ? {
+      '@type': 'Menu',
+      hasMenuSection: menu.sections.map((sec) => ({
+        '@type': 'MenuSection',
+        name: sec.name,
+        hasMenuItem: sec.items.map((it) => ({
+          '@type': 'MenuItem',
+          name: it.name,
+          description: it.description || undefined,
+          offers: it.price != null ? { '@type': 'Offer', price: Number(it.price), priceCurrency: 'PLN' } : undefined,
+        })),
+      })),
+    } : undefined,
+  };
 
   const rows: ReactNode[] = [];
   if (address) {
@@ -162,6 +209,8 @@ export default async function PlacePage({ params }: PlacePageProps) {
 
   return (
     <main className={fonts} style={{ ...s.page, paddingBottom: 'calc(100px + env(safe-area-inset-bottom))' }}>
+      {/* Nazwy i opisy dań wpisuje właściciel — „<” zamieniony, żeby nie zamknął skryptu. */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
       <div style={s.column}>
         <header style={{ height: 56, padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Link href="/" aria-label="Spoot — strona główna" style={{ display: 'flex' }}><Wordmark size={22} /></Link>
