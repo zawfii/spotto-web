@@ -49,6 +49,12 @@ export function OrderProvider({ ordering, place, children }: { ordering: Orderin
 
   // Zapamiętany koszyk: tylko dania i opcje, które wciąż są w karcie (cena zawsze z aktualnej karty).
   useEffect(() => {
+    // Link testowy (#sesja=<token>): numer potwierdzony bez SMS-a. Token i tak sprawdza serwer; hash nie trafia do logów.
+    const test = window.location.hash.match(/sesja=([\w-]{20,})/);
+    if (test) {
+      storage.set(PHONE_KEY, { session: test[1], phone: 'numer testowy' });
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
     const saved = storage.get<{ at: number; lines: Line[] }>(cartKey);
     if (saved && Date.now() - saved.at < CART_DAYS * 86_400_000) {
       setLines(saved.lines.filter((l) => {
