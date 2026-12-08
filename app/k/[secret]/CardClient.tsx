@@ -37,6 +37,11 @@ export default function CardClient({ placeId, placeName, secret, consent }: Prop
       setError(`Nie udało się zapisać zmiany: ${error.message}`);
       return;
     }
+    // Push do Wallet: karta dostaje (albo traci) pole wiadomości od razu, więc pierwsza wiadomość lokalu
+    // zmieni istniejące pole i da powiadomienie. Zgoda już zapisana, więc błąd tylko w konsoli.
+    supabase.functions.invoke('guest-pass/refresh', { body: { secret } }).then(({ error }) => {
+      if (error) console.warn('Nie udało się odświeżyć karty w Wallet:', error.message);
+    });
     router.refresh(); // ostatnia wiadomość pokazuje się tylko przy zgodzie
   }
 

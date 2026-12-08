@@ -56,8 +56,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: card ? `Karta · ${card.place_name}` : 'Karta stałego gościa · Spoot',
     robots: { index: false },
-    // Nazwa skrótu na ekranie głównym iPhone'a.
-    appleWebApp: card ? { title: card.place_name } : undefined,
+    // Nazwa skrótu na ekranie głównym iPhone'a. capable: false — skrót otwiera Safari, nie tryb
+    // pełnoekranowy (bez przycisku wstecz, a link do .pkpass by się nie otworzył).
+    appleWebApp: card ? { title: card.place_name, capable: false } : undefined,
   };
 }
 
