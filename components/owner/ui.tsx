@@ -4,7 +4,7 @@ import { ratingLabel } from '@/lib/format';
 // Wspólne klocki panelu właściciela — wygląd z systemu Spoot (kremowe tło, zielony tusz, płaskie karty).
 
 export const inputCls =
-  'w-full h-11 px-3.5 rounded-xl border border-spoot-line bg-spoot-input font-body text-sm font-normal normal-case tracking-normal text-spoot-ink placeholder:text-spoot-ink2/70 focus:outline-none focus:border-spoot-ink disabled:bg-[#e8d5c4] disabled:text-spoot-ink2';
+  'w-full h-11 px-3.5 rounded-xl border border-spoot-line bg-spoot-input font-body text-sm font-normal normal-case tracking-normal text-spoot-ink placeholder:text-spoot-ink2/70 focus:outline-none focus:border-spoot-ink disabled:bg-spoot-card disabled:text-spoot-ink2';
 export const labelCls = 'flex flex-col gap-1.5 font-display text-[11px] font-bold uppercase tracking-[0.5px]';
 export const checkCls = 'h-5 w-5 shrink-0 accent-spoot-ink';
 

@@ -4,7 +4,7 @@
 
 import { peoplePl, type ReservationRow, type ResStatus, type Room, type Table } from '@/lib/reservations';
 import { warsawTime } from '@/lib/order';
-import { seatsPl } from './day';
+import { seatsPl, warsawMinutes } from './day';
 
 const HOUR = 76;
 const LABEL = 120;
@@ -30,14 +30,15 @@ type Props = {
   tables: Table[];
   rows: ReservationRow[];
   /** Północ dnia w ms; paski liczone w minutach od niej. */
-  dayStart: number;
+  /** Dzień lokalu (YYYY-MM-DD); minuty liczone od jego północy. */
+  date: string;
   hours: [number, number];
   nowMin: number | null;
   selectedId: string | null;
   onSelect: (id: string) => void;
 };
 
-export default function DayGrid({ rooms, tables, rows, dayStart, hours, nowMin, selectedId, onSelect }: Props) {
+export default function DayGrid({ rooms, tables, rows, date, hours, nowMin, selectedId, onSelect }: Props) {
   const shown = rows.filter((r) => BAR[r.status]);
   const used = new Set(shown.map((r) => r.table_id));
   // Nieczynne sale i usunięte stoliki tylko, gdy mają tego dnia rezerwacje.
@@ -46,7 +47,7 @@ export default function DayGrid({ rooms, tables, rows, dayStart, hours, nowMin, 
     .filter((g) => g.tables.length);
   const [from, to] = hours;
   const span = (to - from) * HOUR;
-  const x = (iso: string) => Math.min(Math.max(((Date.parse(iso) - dayStart) / 60_000 - from * 60) / 60 * HOUR, 0), span);
+  const x = (iso: string) => Math.min(Math.max((warsawMinutes(Date.parse(iso), date) - from * 60) / 60 * HOUR, 0), span);
   const nowX = nowMin !== null && nowMin >= from * 60 && nowMin <= to * 60 ? LABEL + ((nowMin - from * 60) / 60) * HOUR : null;
   const nowLabel = nowMin !== null ? `${String(Math.floor(nowMin / 60) % 24).padStart(2, '0')}:${String(Math.floor(nowMin % 60)).padStart(2, '0')}` : '';
 

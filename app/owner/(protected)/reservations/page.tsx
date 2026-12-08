@@ -3,7 +3,7 @@
 // Rezerwacje stolików: grafik dnia (stoliki × godziny) albo lista, nowe rezerwacje online na żywo (Realtime + co 30 s),
 // dźwięk po „Włącz dźwięk”. Czytamy wprost z bazy (RLS: właściciel), każda zmiana idzie przez funkcję `reservations`.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useOwnerVenue } from '@/lib/owner-client';
@@ -15,8 +15,9 @@ import {
 } from '@/lib/reservations';
 import DayGrid from '@/components/owner/reservations/DayGrid';
 import DayList from '@/components/owner/reservations/DayList';
-import AddReservation from '@/components/owner/reservations/AddReservation';
-import { dayLabel, gridHours, nightTail, openSpan, plural, relDay, seatsPl, shiftDate, weekdayKey, type DayHours } from '@/components/owner/reservations/day';
+import AddReservation, { type AddInitial } from '@/components/owner/reservations/AddReservation';
+import FloorView, { floorSummary } from '@/components/owner/reservations/FloorView';
+import { dayLabel, gridHours, nightTail, openSpan, plural, relDay, seatsPl, shiftDate, warsawMinutes, weekdayKey, type DayHours } from '@/components/owner/reservations/day';
 
 const COLS = 'id, table_id, starts_at, ends_at, party, status, source, guest_name, guest_phone, note, overlap_ok, seen_at, cancelled_by, created_at';
 const COUNTED: ResStatus[] = ['pending', 'confirmed', 'seated', 'finished'];
@@ -26,6 +27,9 @@ const STATUS_LABEL: Record<ResStatus, string> = {
 };
 const SOURCE_LABEL = { online: 'Online, przez Spoot', phone: 'Telefonicznie', walkin: 'Z ulicy' };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const VIEWS = { grid: 'Grafik', floor: 'Sala', list: 'Lista' } as const;
+type View = keyof typeof VIEWS;
+const VIEW_KEY = 'spoot.res.view';
 
 type Setup = { enabled: boolean; durations: Rule[]; rooms: Room[]; tables: Table[]; hours: Record<string, DayHours> | null };
 
@@ -37,26 +41,36 @@ export default function ReservationsPage() {
   const [now, setNow] = useState(() => Date.now());
   // null = „dziś”, które przesuwa się samo (także po północy).
   const [picked, setDate] = useState<string | null>(null);
-  const [view, setView] = useState<'grid' | 'list'>('grid');
+  const [view, setView] = useState<View>('grid');
   const [setup, setSetup] = useState<Setup | null>(null);
   const [rows, setRows] = useState<ReservationRow[]>([]);
   const [attention, setAttention] = useState<ReservationRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<AddInitial | null>(null);
   const [sound, setSound] = useState(false);
   const audio = useRef<AudioContext | null>(null);
   const seq = useRef(0);
 
-  useEffect(() => { if (window.innerWidth < 768) setView('list'); }, []);
+  // Zapamiętany widok; bez niego telefon zaczyna od listy.
+  useEffect(() => {
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(VIEW_KEY); } catch { /* tryb prywatny */ }
+    if (saved && Object.keys(VIEWS).includes(saved)) setView(saved as View);
+    else if (window.innerWidth < 768) setView('list');
+  }, []);
+  const pickView = (v: View) => {
+    setView(v);
+    try { localStorage.setItem(VIEW_KEY, v); } catch { /* tryb prywatny */ }
+  };
 
   const loadSetup = useCallback(async () => {
     if (!placeId || !venue) return;
     const [{ data: s }, { data: rooms }, { data: tables }, { data: p }, { data: vd }] = await Promise.all([
       supabase.from('reservation_settings').select('enabled, durations').eq('place_id', placeId).maybeSingle(),
-      supabase.from('reservation_rooms').select('id, place_id, name, active, position').eq('place_id', placeId).order('position'),
-      supabase.from('reservation_tables').select('id, place_id, room_id, name, seats, online, archived, position').eq('place_id', placeId).order('position'),
+      supabase.from('reservation_rooms').select('id, place_id, name, active, position, decor').eq('place_id', placeId).order('position'),
+      supabase.from('reservation_tables').select('id, place_id, room_id, name, seats, online, archived, position, shape, pos_x, pos_y, rot').eq('place_id', placeId).order('position'),
       supabase.from('places').select('hours').eq('id', placeId).maybeSingle(),
       supabase.from('venue_details').select('hours').eq('id', venue.id).maybeSingle(),
     ]);
@@ -75,14 +89,13 @@ export default function ReservationsPage() {
   const hoursMap = setup?.hours ?? null;
   const bizDate = (ms: number) => {
     const d = warsawDate(new Date(ms));
-    return (ms - warsawInstant(d, 0).getTime()) / 60_000 < nightTail(hoursMap, d) ? shiftDate(d, -1) : d;
+    return warsawMinutes(ms, d) < nightTail(hoursMap, d) ? shiftDate(d, -1) : d;
   };
   const today = bizDate(now);
   const date = picked ?? today;
   const span = openSpan(hoursMap?.[weekdayKey(date)]);
   const startMin = nightTail(hoursMap, date);
   const endMin = Math.max(1440, span?.[1] ?? 0);
-  const dayStart = useMemo(() => warsawInstant(date, 0).getTime(), [date]);
   const ready = !!setup;
 
   const loadRows = useCallback(async () => {
@@ -184,12 +197,14 @@ export default function ReservationsPage() {
     let calDate = body.date;
     if (body.source === 'phone' && typeof body.date === 'string' && typeof body.time === 'string') {
       const min = Number(body.time.slice(0, 2)) * 60 + Number(body.time.slice(3, 5));
-      if (min < nightTail(hoursMap, shiftDate(body.date, 1))) calDate = shiftDate(body.date, 1);
+      // Dzień czynny po północy (18:00–2:00): godzina przed otwarciem to noc po północy, także sama 2:00.
+      const sp = openSpan(hoursMap?.[weekdayKey(body.date)]);
+      if (sp && sp[1] > 1440 && min < sp[0]) calDate = shiftDate(body.date, 1);
     }
     const r = await venueCall({ ...body, date: calDate, place_id: placeId }, 'Ten stolik jest wtedy zajęty. Dopisać mimo to?');
     if (!r) return '';
     if (!r.ok) return r.data.code === 'no_table' ? 'Brak wolnego stolika dla tylu osób. Wybierz stolik ręcznie.' : r.error;
-    setAdding(false);
+    setAdding(null);
     setDate(body.source === 'walkin' || body.date === today ? null : String(body.date));
     if (r.data.id) setSelectedId(r.data.id);
     loadRows();
@@ -220,7 +235,7 @@ export default function ReservationsPage() {
   const counted = rows.filter((r) => COUNTED.includes(r.status));
   const guests = counted.reduce((sum, r) => sum + r.party, 0);
   const rel = relDay(date, today);
-  const minutes = (iso: string) => (Date.parse(iso) - dayStart) / 60_000;
+  const minutes = (iso: string) => warsawMinutes(Date.parse(iso), date);
   const hours = gridHours(span, rows.filter((r) => r.status !== 'cancelled' && r.status !== 'rejected').map((r) => [minutes(r.starts_at), minutes(r.ends_at)]));
   const when = (r: ReservationRow) => {
     const d = warsawDate(new Date(r.starts_at));
@@ -233,7 +248,9 @@ export default function ReservationsPage() {
       <PageHeader
         eyebrow={place?.name?.toUpperCase() ?? ''}
         title="Rezerwacje"
-        sub={`${rel ? cap(rel) : cap(dayLabel(date))}: ${counted.length} ${plural(counted.length, 'rezerwacja', 'rezerwacje', 'rezerwacji')}, razem ${guests} ${guests === 1 ? 'gość' : 'gości'}.`}
+        sub={view === 'floor' && date === today && liveTables.length > 0
+          ? floorSummary(setup.rooms, setup.tables, rows, date, now)
+          : `${rel ? cap(rel) : cap(dayLabel(date))}: ${counted.length} ${plural(counted.length, 'rezerwacja', 'rezerwacje', 'rezerwacji')}, razem ${guests} ${guests === 1 ? 'gość' : 'gości'}.`}
       >
         {sound ? (
           <span className="inline-flex h-11 items-center gap-2 rounded-2xl bg-spoot-card px-3.5 font-display text-[13px] font-bold">Dźwięk włączony</span>
@@ -256,8 +273,12 @@ export default function ReservationsPage() {
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
           Sale i zasady
         </Link>
+        <Link href={`${pathname}/plan`} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-spoot-card px-3.5 font-display text-[13px] font-bold">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="2" /><path d="M3.5 12h6M14 3.5v6M14 20.5v-5" /></svg>
+          Ułóż salę
+        </Link>
         {liveTables.length > 0 && (
-          <Btn onClick={() => setAdding(true)} aria-label="Nowa rezerwacja"><NavIcon>{NAV_ICONS.plus}</NavIcon>Rezerwacja</Btn>
+          <Btn onClick={() => setAdding({})} aria-label="Nowa rezerwacja"><NavIcon>{NAV_ICONS.plus}</NavIcon>Rezerwacja</Btn>
         )}
       </PageHeader>
 
@@ -329,11 +350,11 @@ export default function ReservationsPage() {
               Inny dzień
               <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className="bg-transparent font-body text-sm font-normal" />
             </label>
-            <div role="group" aria-label="Widok" className="grid grid-cols-2 gap-1 rounded-[14px] bg-spoot-card p-1 sm:ml-auto">
-              {(['list', 'grid'] as const).map((v) => (
-                <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}
+            <div role="group" aria-label="Widok" className="grid grid-cols-3 gap-1 rounded-[14px] bg-spoot-card p-1 sm:ml-auto">
+              {(Object.keys(VIEWS) as View[]).map((v) => (
+                <button key={v} type="button" aria-pressed={view === v} onClick={() => pickView(v)}
                   className={`h-11 rounded-[10px] px-4 font-display text-sm font-bold ${view === v ? 'bg-spoot-ink text-white' : ''}`}>
-                  {v === 'list' ? 'Lista' : 'Grafik'}
+                  {VIEWS[v]}
                 </button>
               ))}
             </div>
@@ -344,11 +365,28 @@ export default function ReservationsPage() {
               rooms={setup.rooms}
               tables={setup.tables}
               rows={rows}
-              dayStart={dayStart}
+              date={date}
               hours={hours}
-              nowMin={date === today ? (now - dayStart) / 60_000 : null}
+              nowMin={date === today ? warsawMinutes(now, date) : null}
               selectedId={selectedId}
               onSelect={setSelectedId}
+            />
+          ) : view === 'floor' ? (
+            <FloorView
+              rooms={setup.rooms}
+              tables={setup.tables}
+              rows={rows}
+              durations={setup.durations}
+              span={span}
+              date={date}
+              today={today}
+              now={now}
+              selectedId={selectedId}
+              busy={busy}
+              planHref={`${pathname}/plan`}
+              onSelect={setSelectedId}
+              onStatus={setStatus}
+              onAdd={setAdding}
             />
           ) : (
             <DayList rows={rows} tableName={tableName} selectedId={selectedId} busy={busy} onSelect={setSelectedId} onStatus={(id, to) => setStatus(id, to)} />
@@ -372,11 +410,12 @@ export default function ReservationsPage() {
       {adding && (
         <AddReservation
           date={date}
+          initial={adding}
           rooms={setup.rooms}
           tables={liveTables}
           durations={setup.durations}
           onSubmit={add}
-          onClose={() => setAdding(false)}
+          onClose={() => setAdding(null)}
         />
       )}
 
