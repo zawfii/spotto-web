@@ -25,6 +25,8 @@ type Order = {
   note: string | null;
   created_at: string;
   ready_at: string | null;
+  /** Godzina odbioru wybrana w koszyku; null = jak najszybciej. */
+  pickup_at: string | null;
   finished_at: string | null;
   reason: string | null;
   cancelled_by: 'guest' | 'venue' | null;
@@ -90,7 +92,9 @@ export function OrderStatusView({ token }: { token: string }) {
       <Header />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         <span style={st.eyebrow}>ZAMÓWIENIE · {place.toUpperCase()}</span>
-        <span style={{ fontSize: 13, color: INK2 }}>Złożone o {warsawTime(order.created_at)} · odbiór osobisty</span>
+        <span style={{ fontSize: 13, color: INK2 }}>
+          Złożone o {warsawTime(order.created_at)} · {order.pickup_at ? `odbiór o ${warsawTime(order.pickup_at)}` : 'odbiór osobisty'}
+        </span>
       </div>
 
       {level > 0 && (
@@ -107,7 +111,7 @@ export function OrderStatusView({ token }: { token: string }) {
       <section aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {order.status === 'new' && (
           <>
-            <h1 style={st.h1}>Czekamy, aż lokal przyjmie zamówienie</h1>
+            <h1 style={st.h1}>Czekamy, aż lokal przyjmie zamówienie{order.pickup_at ? ` na ${warsawTime(order.pickup_at)}` : ''}</h1>
             <p style={st.p}>Lokal ma na to 7 minut. Jeśli nie odpowie, zamówienie przepadnie, a my wyślemy Ci SMS-a.</p>
             <span style={{ alignSelf: 'flex-start', padding: '6px 12px', borderRadius: 999, background: CARD, fontFamily: MANROPE, fontWeight: 700, fontSize: 13 }}>
               Zostało {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}

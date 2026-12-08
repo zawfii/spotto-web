@@ -18,6 +18,9 @@ type Row = {
   total: number;
   created_at: string;
   ready_at: string | null;
+  /** Godzina odbioru wybrana przez gościa; null = jak najszybciej. */
+  pickup_at: string | null;
+  prep_min: number | null;
   reason: string | null;
   cancelled_by: 'guest' | 'venue' | null;
   finished_at: string | null;
@@ -31,6 +34,8 @@ const ACCEPT_MS = 7 * 60_000;
 const FINISHED_LABEL: Partial<Record<OrderStatus, string>> = {
   picked_up: 'Odebrane', no_show: 'Nie odebrano', rejected: 'Odrzucone', expired: 'Wygasło (brak reakcji 7 min)', closed: 'Zamknięte automatycznie',
 };
+/** Kiedy zacząć robić zamówienie na godzinę: gotowe o − czas zrobienia (jak „Start scheduled order” w Uber Eats). */
+const startAt = (o: Row) => (o.ready_at ? Date.parse(o.ready_at) - (o.prep_min ?? 0) * 60_000 : 0);
 const phoneLabel = (p: string) => (p.startsWith('48') ? p.slice(2).replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3') : p);
 
 export default function OrdersPage() {
@@ -53,7 +58,7 @@ export default function OrdersPage() {
       supabase.from('order_settings').select('sms_phone').eq('place_id', placeId).maybeSingle(),
       supabase
         .from('orders')
-        .select('id, status, code, guest_name, guest_phone, note, total, created_at, ready_at, reason, cancelled_by, finished_at, order_items(name, qty, unit_price, options)')
+        .select('id, status, code, guest_name, guest_phone, note, total, created_at, ready_at, pickup_at, prep_min, reason, cancelled_by, finished_at, order_items(name, qty, unit_price, options)')
         .eq('place_id', placeId)
         .gte('created_at', since)
         .order('created_at', { ascending: false })
@@ -84,7 +89,11 @@ export default function OrdersPage() {
   }, [supabase, placeId, load]);
 
   const fresh = orders.filter((o) => o.status === 'new');
-  const preparing = orders.filter((o) => o.status === 'accepted');
+  // Przyjęte na godzinę czekają w „Na później”, aż przyjdzie pora zacząć; potem idą do „W przygotowaniu”.
+  const later = orders.filter((o) => o.status === 'accepted' && o.pickup_at && startAt(o) > now).sort((a, b) => startAt(a) - startAt(b));
+  const preparing = orders.filter((o) => o.status === 'accepted' && !later.includes(o));
+  const dueIds = preparing.filter((o) => o.pickup_at).map((o) => o.id).join(',');
+  const started = useRef(new Set<string>());
   const ready = orders.filter((o) => o.status === 'ready');
   const finished = orders.filter((o) => !['new', 'accepted', 'ready'].includes(o.status));
 
@@ -110,6 +119,13 @@ export default function OrdersPage() {
     const loop = setInterval(beep, 2500);
     return () => clearInterval(loop);
   }, [sound, fresh.length, beep]);
+  // Pora zacząć zamówienie na godzinę: jeden sygnał na zamówienie (nie w pętli jak nowe).
+  useEffect(() => {
+    const due = dueIds ? dueIds.split(',') : [];
+    const newlyDue = due.filter((id) => !started.current.has(id));
+    newlyDue.forEach((id) => started.current.add(id));
+    if (sound && newlyDue.length) beep();
+  }, [dueIds, sound, beep]);
   useEffect(() => {
     document.title = fresh.length ? `(${fresh.length}) Nowe zamówienie · Spoot` : 'Zamówienia · Spoot';
   }, [fresh.length]);
@@ -209,19 +225,24 @@ export default function OrdersPage() {
               <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-2.5">
                 <div className="flex items-center gap-2.5">
                   <span className="rounded-full bg-spoot-orange px-2 py-0.5 font-display text-[11px] font-extrabold tracking-[0.5px]">NOWE</span>
+                  {o.pickup_at && <span className="rounded-full bg-spoot-ink px-2 py-0.5 font-display text-[11px] font-extrabold tracking-[0.5px] text-white">NA {warsawTime(o.pickup_at)}</span>}
                   <span className="font-display text-[13px] font-bold">{warsawTime(o.created_at)} · zostało {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>
                 </div>
                 <OrderHead o={o} big />
                 <Items o={o} />
               </div>
               <div className="flex flex-[1_1_300px] flex-col gap-2.5">
-                <span className="font-display font-bold">Gotowe za:</span>
+                <span className="font-display font-bold">{o.pickup_at ? `Odbiór o ${warsawTime(o.pickup_at)}. Ile zajmie zrobienie?` : 'Gotowe za:'}</span>
                 <div className="flex flex-wrap gap-2">
                   {PREP_TIMES.map((m) => (
                     <Btn key={m} disabled={busy === o.id} onClick={() => act(o.id, 'accept', { prep_min: m })} className="min-w-16">{m} min</Btn>
                   ))}
                 </div>
-                <span className="text-[13px] text-spoot-ink2">Kliknięcie czasu przyjmuje zamówienie. Gość dostanie SMS-a z godziną.</span>
+                <span className="text-[13px] text-spoot-ink2">
+                  {o.pickup_at
+                    ? 'Kliknięcie czasu przyjmuje zamówienie. Przypomnimy, kiedy zacząć robić.'
+                    : 'Kliknięcie czasu przyjmuje zamówienie. Gość dostanie SMS-a z godziną.'}
+                </span>
                 <ReasonPicker open={reasonFor?.id === o.id} label="Odrzuć…" busy={busy === o.id}
                   onOpen={() => setReasonFor({ id: o.id, op: 'reject' })} onClose={() => setReasonFor(null)}
                   onPick={(reason) => act(o.id, 'reject', { reason })} />
@@ -231,12 +252,31 @@ export default function OrdersPage() {
         })}
       </section>
 
+      {later.length > 0 && (
+        <section aria-label="Na później" className="flex flex-col gap-3">
+          <h2 className="font-display text-[11px] font-bold tracking-[1.2px]">NA PÓŹNIEJ · {later.length}</h2>
+          {later.map((o) => (
+            <article key={o.id} className="flex flex-col gap-2 rounded-2xl bg-spoot-card px-[18px] py-4">
+              <OrderHead o={o} right={`Na ${warsawTime(o.ready_at!)} · zacznij o ${warsawTime(new Date(startAt(o)).toISOString())}`} />
+              <Items o={o} compact />
+              <div className="mt-1 flex flex-wrap gap-2">
+                <Btn variant="ghost" disabled={busy === o.id} onClick={() => act(o.id, 'ready')}>Już gotowe</Btn>
+                <ReasonPicker open={reasonFor?.id === o.id} label="Anuluj…" busy={busy === o.id} ghost
+                  onOpen={() => setReasonFor({ id: o.id, op: 'cancel' })} onClose={() => setReasonFor(null)}
+                  onPick={(reason) => act(o.id, 'cancel', { reason })} />
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+
       <div className="flex flex-wrap gap-6">
         <section aria-label="W przygotowaniu" className="flex min-w-0 flex-[1_1_340px] flex-col gap-3">
           <h2 className="font-display text-[11px] font-bold tracking-[1.2px]">W PRZYGOTOWANIU · {preparing.length}</h2>
           {preparing.map((o) => (
-            <article key={o.id} className="flex flex-col gap-2 rounded-2xl bg-spoot-card px-[18px] py-4">
-              <OrderHead o={o} right={o.ready_at ? `Gotowe o ${warsawTime(o.ready_at)}` : undefined} />
+            <article key={o.id} className={`flex flex-col gap-2 rounded-2xl px-[18px] py-4 ${o.pickup_at ? 'border-2 border-spoot-orange bg-spoot-tint' : 'bg-spoot-card'}`}>
+              {o.pickup_at && <span className="self-start rounded-full bg-spoot-orange px-2 py-0.5 font-display text-[11px] font-extrabold tracking-[0.5px]">ZACZNIJ TERAZ</span>}
+              <OrderHead o={o} right={o.ready_at ? `${o.pickup_at ? 'Na' : 'Gotowe o'} ${warsawTime(o.ready_at)}` : undefined} />
               <Items o={o} compact />
               <div className="mt-1 flex flex-wrap gap-2">
                 <Btn disabled={busy === o.id} onClick={() => act(o.id, 'ready')}>Gotowe do odbioru</Btn>
@@ -253,7 +293,7 @@ export default function OrdersPage() {
           <h2 className="font-display text-[11px] font-bold tracking-[1.2px]">GOTOWE · {ready.length}</h2>
           {ready.map((o) => (
             <article key={o.id} className="flex flex-col gap-2 rounded-2xl bg-spoot-card px-[18px] py-4">
-              <OrderHead o={o} right="Czeka przy kasie" />
+              <OrderHead o={o} right={o.pickup_at && o.ready_at ? `Odbiór o ${warsawTime(o.ready_at)}` : 'Czeka przy kasie'} />
               <Items o={o} compact />
               <div className="mt-1 flex flex-wrap gap-2">
                 <Btn disabled={busy === o.id} onClick={() => act(o.id, 'picked_up')}>Odebrane</Btn>
