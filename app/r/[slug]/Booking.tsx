@@ -168,7 +168,8 @@ export function Booking({ place, placePath, autoConfirm, maxDaysAhead, rooms }: 
           <div style={st.box}>
             <ClockIcon />
             <span style={{ fontSize: 13, lineHeight: '18px' }}>
-              Stolik czeka na Was {spanPl(span)}{selected ? `, do ${selected.until}` : ''}.
+              {/* „2 godz.” kończy się kropką — bez drugiej. */}
+              {`Stolik czeka na Was ${spanPl(span)}${selected ? `, do ${selected.until}` : ''}`.replace(/\.?$/, '.')}
             </span>
           </div>
         ) : (
@@ -220,7 +221,8 @@ export function Booking({ place, placePath, autoConfirm, maxDaysAhead, rooms }: 
 
       <section aria-label="Dzień" style={{ ...st.section, margin: '20px 0 0' }}>
         <h2 style={{ ...st.h2, margin: '0 16px' }}>KIEDY?</h2>
-        <div style={{ padding: '0 16px', display: 'flex', gap: 8, overflowX: 'auto' }}>
+        {/* Pasek przewijania pod kafelkami, nie na nich (Mac z „zawsze pokazuj paski” ucinał dół i dokładał pionowy pasek). */}
+        <div style={{ padding: '0 16px 6px', display: 'flex', gap: 8, overflowX: 'auto', overflowY: 'hidden', scrollbarWidth: 'thin' }}>
           {days.map((d, i) => {
             const p = dayParts(d);
             return (
@@ -239,7 +241,7 @@ export function Booking({ place, placePath, autoConfirm, maxDaysAhead, rooms }: 
                 type="date" aria-label="Inny dzień" min={today} max={lastDay} value={otherDay ? date : ''}
                 onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* starsze przeglądarki otwierają same */ } }}
                 onChange={(e) => { const v = e.target.value; if (v && v >= today && v <= lastDay) pickDate(v); }}
-                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', margin: 0, opacity: 0, cursor: 'pointer', appearance: 'none' }}
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', margin: 0, padding: 0, border: 0, boxSizing: 'border-box', opacity: 0, cursor: 'pointer', appearance: 'none' }}
               />
             </label>
           )}
