@@ -63,7 +63,7 @@ export function Booking({ place, placePath, autoConfirm, maxDaysAhead, rooms }: 
   const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ text: string; token?: string } | null>(null);
+  const [error, setError] = useState<{ text: string } | null>(null);
   const timesRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -119,7 +119,7 @@ export function Booking({ place, placePath, autoConfirm, maxDaysAhead, rooms }: 
       setReload((n) => n + 1);
       timesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (r.data.code === 'duplicate') {
-      setError({ text: 'Masz już rezerwację w tym lokalu na ten dzień.', token: typeof r.data.token === 'string' ? r.data.token : undefined });
+      setError({ text: 'Masz już rezerwację w tym lokalu na ten dzień. Link do niej jest na stronie potwierdzenia; żeby coś zmienić, zadzwoń do lokalu.' });
     } else {
       setError({ text: r.error });
     }
@@ -317,7 +317,6 @@ export function Booking({ place, placePath, autoConfirm, maxDaysAhead, rooms }: 
           {error && (
             <div role="alert" style={{ padding: '12px 14px', borderRadius: 12, border: `1.5px solid ${DANGER}`, color: DANGER, fontSize: 14, lineHeight: '20px' }}>
               {error.text}
-              {error.token && <> <Link href={`/rezerwacja/${error.token}`} style={{ color: DANGER, fontWeight: 700 }}>Zobacz ją</Link></>}
             </div>
           )}
 

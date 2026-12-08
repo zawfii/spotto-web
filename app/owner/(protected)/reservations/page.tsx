@@ -180,7 +180,13 @@ export default function ReservationsPage() {
   };
 
   async function add(body: Record<string, unknown>): Promise<string | null> {
-    const r = await venueCall({ ...body, place_id: placeId }, 'Ten stolik jest wtedy zajęty. Dopisać mimo to?');
+    // Formularz podaje dzień lokalu; godzina z nocy po północy (bar do 2:00, „00:45”) to już następny dzień kalendarza.
+    let calDate = body.date;
+    if (body.source === 'phone' && typeof body.date === 'string' && typeof body.time === 'string') {
+      const min = Number(body.time.slice(0, 2)) * 60 + Number(body.time.slice(3, 5));
+      if (min < nightTail(hoursMap, shiftDate(body.date, 1))) calDate = shiftDate(body.date, 1);
+    }
+    const r = await venueCall({ ...body, date: calDate, place_id: placeId }, 'Ten stolik jest wtedy zajęty. Dopisać mimo to?');
     if (!r) return '';
     if (!r.ok) return r.data.code === 'no_table' ? 'Brak wolnego stolika dla tylu osób. Wybierz stolik ręcznie.' : r.error;
     setAdding(false);
