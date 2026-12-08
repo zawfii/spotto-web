@@ -12,6 +12,8 @@ export type BridgeContent = {
   appPath: string; // ścieżka w apce po spoot://, np. place-detail?id=…
   barTitle: string;
   barText: string;
+  barLabel?: string; // podany: przycisk paska od razu otwiera arkusz „jak otworzyć” zamiast próbować apki
+  stayLabel?: string; // zamiast „Zostań w przeglądarce”
   card: ReactNode; // podgląd na ekranie „Otwieram w aplikacji Spoot…”
   openingText: string;
   browserLabel: string; // „Zobacz lokal w przeglądarce”
@@ -51,7 +53,8 @@ export function OpenAppButton({ style, children }: { style?: CSSProperties; chil
   return <button type="button" onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))} style={style}>{children}</button>;
 }
 
-export function AppBridge({ content, appStoreUrl, playUrl }: { content: BridgeContent; appStoreUrl: string; playUrl: string }) {
+// autoOpen={false}: sam pasek — bez samoczynnego otwierania apki i arkusza (karta dań z Google i z kodu QR).
+export function AppBridge({ content, appStoreUrl, playUrl, autoOpen = true }: { content: BridgeContent; appStoreUrl: string; playUrl: string; autoOpen?: boolean }) {
   const [platform, setPlatform] = useState<Platform | null>(null);
   const [phase, setPhase] = useState<'page' | 'opening' | 'sheet'>('page');
   const cancelAttempt = useRef<() => void>(() => {});
@@ -109,6 +112,7 @@ export function AppBridge({ content, appStoreUrl, playUrl }: { content: BridgeCo
       setPhase('sheet');
       return;
     }
+    if (!autoOpen) return;
     if (p === 'android') {
       setPhase('opening');
       openApp(p);
@@ -150,7 +154,9 @@ export function AppBridge({ content, appStoreUrl, playUrl }: { content: BridgeCo
             <span style={{ fontSize: 13, color: INK2 }}>{content.barText}</span>
           </div>
           {mobile ? (
-            <button type="button" onClick={() => openApp(platform ?? 'ios')} style={styles.barButton}>Otwórz</button>
+            <button type="button" onClick={() => (content.barLabel ? setPhase('sheet') : openApp(platform ?? 'ios'))} style={styles.barButton}>
+              {content.barLabel ?? 'Otwórz'}
+            </button>
           ) : (
             <a href={appStoreUrl} style={styles.barButton}>Pobierz</a>
           )}
@@ -200,7 +206,7 @@ export function AppBridge({ content, appStoreUrl, playUrl }: { content: BridgeCo
               <button type="button" onClick={() => openApp(platform ?? 'ios')} style={styles.ghost}>Mam już Spoot — otwórz</button>
             </div>
 
-            <button type="button" onClick={close} style={styles.textButton}>Zostań w przeglądarce</button>
+            <button type="button" onClick={close} style={styles.textButton}>{content.stayLabel ?? 'Zostań w przeglądarce'}</button>
           </div>
         </div>
       )}

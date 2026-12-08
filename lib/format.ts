@@ -48,3 +48,49 @@ export function dishName(d: string) {
 export function formatPrice(price: number) {
   return `${Number(price).toLocaleString('pl-PL', { minimumFractionDigits: 2 })} zł`;
 }
+
+// Instagram z panelu właściciela (venue_details.instagram): nazwa konta, @nazwa albo link → link do profilu.
+export function instagramUrl(value: string | null | undefined) {
+  const v = (value ?? '').trim().replace(/^@/, '');
+  const handle = v.match(/instagram\.com\/([A-Za-z0-9._]{1,30})/)?.[1] ?? (/^[A-Za-z0-9._]{1,30}$/.test(v) ? v : null);
+  return handle ? `https://www.instagram.com/${handle}/` : null;
+}
+
+// Cena w karcie dań jak menuPrice w apce: „28 zł”, ale „23,90 zł”.
+export function menuPrice(price: number) {
+  const n = Number(price);
+  return `${n.toLocaleString('pl-PL', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })} zł`;
+}
+
+// Jak utils/dishMatch.ts w apce: ocena dania nie ma id pozycji karty, więc łączymy po nazwie
+// (bez wielkości liter, polskich znaków, spacji i interpunkcji), tylko przy dokładnej zgodności.
+const dishKey = (s: string) => s.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[^a-z0-9]/g, '');
+
+/**
+ * Oceny dań do pokazania w karcie: id pozycji → „9.2”. Kartę widzą goście z Google i z kodu QR,
+ * więc jak w apce dopiero od średniej 8,0 i 3 ocen.
+ * ponytail: liczy z opinii wczytanych na stronę (50 ostatnich); przy większym ruchu policzyć w bazie.
+ */
+export function menuDishScores(
+  items: { id: string; name: string }[],
+  reviews: { dish_entries: { name: string; score?: number }[] | null }[],
+): Record<string, string> {
+  const sums = new Map<string, { sum: number; n: number }>();
+  for (const r of reviews) {
+    for (const d of r.dish_entries ?? []) {
+      if (d.score == null) continue;
+      const key = dishKey(d.name.replace(/\s*\(.*\)\s*$/, ''));
+      const e = sums.get(key) ?? { sum: 0, n: 0 };
+      sums.set(key, { sum: e.sum + d.score, n: e.n + 1 });
+    }
+  }
+  const out: Record<string, string> = {};
+  for (const it of items) {
+    const e = sums.get(dishKey(it.name));
+    if (!e || e.n < 3) continue;
+    // ta sama liczba, którą widać (po zaokrągleniu), decyduje o progu
+    const avg = Math.round((e.sum / e.n) * 10) / 10;
+    if (avg >= 8) out[it.id] = avg.toFixed(1);
+  }
+  return out;
+}

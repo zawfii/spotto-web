@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.spoot.app",
+      "sha256_cert_fingerprints": [
+        "71:3E:FE:AD:A6:26:33:E2:9E:CA:EC:3A:39:7D:76:E1:3C:92:1E:44:B3:50:73:EC:7C:F3:93:2A:05:D1:CD:97"
+      ]
+    }
+  }
+]

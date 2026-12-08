@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSupabase } from '@/lib/owner-client';
+import { CALL_TIMES } from '@/lib/contact';
 import { Btn, inputCls, labelCls } from './ui';
 
 type PlaceResult = { id: string; name: string; category: string | null; city: string | null; district: string | null };
@@ -12,7 +13,7 @@ const CATEGORIES = ['Restauracja', 'Kawiarnia', 'Bar', 'Pub', 'Piekarnia', 'Cuki
 
 /** Zgłoszenie lokalu — jak app/claim-venue.tsx w aplikacji (tabela ownership_requests, akceptuje admin).
  *  Gdy lokalu nie ma w bazie, właściciel dodaje go (places, status pending) i od razu go zgłasza. */
-export default function ClaimVenue({ userId, defaultPhone }: { userId: string; defaultPhone: string }) {
+export default function ClaimVenue({ userId, defaultPhone, nextVenue }: { userId: string; defaultPhone: string; nextVenue?: boolean }) {
   const supabase = useSupabase();
   const router = useRouter();
   const [mode, setMode] = useState<'search' | 'new'>('search');
@@ -27,6 +28,7 @@ export default function ClaimVenue({ userId, defaultPhone }: { userId: string; d
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState(defaultPhone);
   const [nip, setNip] = useState('');
+  const [callTime, setCallTime] = useState('');
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -38,12 +40,10 @@ export default function ClaimVenue({ userId, defaultPhone }: { userId: string; d
     if (mode !== 'search' || selected || text.length < 2) { setResults([]); setSearching(false); return; }
     const t = setTimeout(async () => {
       setSearching(true);
-      const pattern = `%${text.replace(/[%_\\]/g, m => `\\${m}`)}%`;
+      // bez polskich znaków, z miastem/dzielnicą („bejbi warszawa”) — funkcja w bazie (repo Spoot, migracja search_places_for_claim)
       const { data } = await supabase
-        .from('places')
-        .select('id, name, category, city, district')
-        .ilike('name', pattern)
-        .limit(10);
+        .rpc('search_places_for_claim', { q: text })
+        .select('id, name, category, city, district');
       if (latest.current !== text) return;
       setResults((data as PlaceResult[]) ?? []);
       setSearching(false);
@@ -65,7 +65,7 @@ export default function ClaimVenue({ userId, defaultPhone }: { userId: string; d
     if (mode === 'new' && (!newName.trim() || !newAddress.trim() || !newCity.trim())) { setError('Podaj nazwę, adres i miasto lokalu.'); return; }
     if (!fullName.trim()) { setError('Wpisz imię i nazwisko.'); return; }
     if (cleanPhone.replace(/\D/g, '').length < 9) { setError('Wpisz poprawny numer telefonu.'); return; }
-    if (cleanNip.length !== 10) { setError('NIP musi mieć 10 cyfr.'); return; }
+    if (cleanNip && cleanNip.length !== 10) { setError('NIP musi mieć 10 cyfr.'); return; }
     setSubmitting(true);
     setError('');
 
@@ -88,12 +88,14 @@ export default function ClaimVenue({ userId, defaultPhone }: { userId: string; d
     }
     if (!placeId) { setSubmitting(false); return; }
 
+    // Push do nas o nowym zgłoszeniu wysyła baza (wyzwalacz notify_admins_new_claim).
     const { error } = await supabase.from('ownership_requests').insert({
       user_id: userId,
       place_id: placeId,
       full_name: fullName.trim(),
       phone: cleanPhone,
-      nip: cleanNip,
+      nip: cleanNip || null,
+      call_time: callTime || null,
       message: message.trim() || null,
     });
     setSubmitting(false);
@@ -190,17 +192,28 @@ export default function ClaimVenue({ userId, defaultPhone }: { userId: string; d
               <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} required maxLength={30} autoComplete="tel" className={inputCls} />
             </label>
             <label className={labelCls}>
-              NIP
-              <input value={nip} onChange={e => setNip(e.target.value)} required inputMode="numeric" maxLength={13} placeholder="10 cyfr" className={inputCls} />
+              Kiedy najlepiej dzwonić?
+              <select value={callTime} onChange={e => setCallTime(e.target.value)} className={inputCls}>
+                <option value="">O dowolnej porze</option>
+                {Object.entries(CALL_TIMES).map(([value, label]) => <option key={value} value={value}>{label[0].toUpperCase() + label.slice(1)}</option>)}
+              </select>
             </label>
           </div>
+          <label className={labelCls}>
+            NIP (opcjonalnie)
+            <input value={nip} onChange={e => setNip(e.target.value)} inputMode="numeric" maxLength={13} placeholder="10 cyfr — przyspiesza weryfikację" className={inputCls} />
+          </label>
           <label className={labelCls}>
             Wiadomość (opcjonalnie)
             <textarea value={message} onChange={e => setMessage(e.target.value)} maxLength={500} rows={3} className={`${inputCls} h-auto py-2.5`} />
           </label>
           {error && <p role="alert" className="text-spoot-danger">{error}</p>}
           <Btn type="submit" disabled={submitting}>{submitting ? 'Wysyłam…' : mode === 'new' ? 'Dodaj lokal i wyślij zgłoszenie' : 'Wyślij zgłoszenie'}</Btn>
-          <p className="text-xs text-spoot-ink2">Zgłoszenie sprawdzamy ręcznie — po akceptacji panel otworzy się na tym koncie.</p>
+          <p className="text-xs text-spoot-ink2">
+            {nextVenue
+              ? 'Zadzwonimy, żeby potwierdzić lokal. Potem pojawi się na liście lokali w panelu.'
+              : 'Zadzwonimy w ciągu 1 dnia roboczego, żeby potwierdzić, że to Twój lokal. Po rozmowie panel otworzy się na tym koncie.'}
+          </p>
         </>
       )}
     </form>

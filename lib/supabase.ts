@@ -1,4 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
+import { instagramUrl } from '@/lib/format';
+import { canOrderNow, closedNotice, parsePlaceHours, type Ordering } from '@/lib/order';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -93,6 +95,22 @@ function safeUrl(url: string | null | undefined) {
   return url && /^https?:\/\//i.test(url) ? url : null;
 }
 
+/** Strona i Instagram lokalu na karcie z kodu QR. Nasza strona (spootme.pl/<slug>) wygrywa z adresem z Google,
+ *  Instagram z panelu właściciela z tym, który wpisaliśmy my (places.instagram, lokale bez właściciela). */
+export async function getPlaceLinks(placeId: string) {
+  const [site, place, venue] = await Promise.all([
+    supabase.rpc('get_site_slug', { p_place_id: placeId }),
+    supabase.from('places').select('website_uri, instagram').eq('id', placeId).maybeSingle(),
+    supabase.from('venue_details').select('instagram, cover_url').eq('place_id', placeId).maybeSingle(),
+  ]);
+  return {
+    website: typeof site.data === 'string' && site.data ? `/${site.data}` : safeUrl(place.data?.website_uri),
+    instagram: instagramUrl(venue.data?.instagram) ?? instagramUrl(place.data?.instagram),
+    // Zdjęcie w tle z panelu (Menu → Zdjęcie w tle); bez niego strona bierze places.image_url z Google.
+    cover: (venue.data?.cover_url as string | null | undefined) ?? null,
+  };
+}
+
 export type PlaceReview = {
   id: string;
   rating: number;
@@ -107,12 +125,33 @@ export type PlaceReview = {
 export type PlaceMenuSection = {
   id: string;
   name: string;
-  items: { id: string; name: string; price: number; description: string | null; is_vege: boolean; image_url: string | null; allergens: string[] | null }[];
+  name_en: string | null;
+  items: {
+    id: string; name: string; price: number; description: string | null; is_vege: boolean; spice_level: number | null;
+    image_url: string | null; allergens: string[] | null; name_en: string | null; description_en: string | null;
+  }[];
 };
+
+export type PlaceDeal = {
+  id: string; dish_name: string; description: string | null; price: number; original_price: number | null;
+  days_of_week: string[]; start_time: string | null; end_time: string | null;
+};
+
+// Promocje lokalu, jak lista ofert na karcie lokalu w apce (app/place-detail.tsx). RLS przepuszcza tylko
+// zatwierdzone i niewygasłe; lunch (kind='lunch') to nie promocja.
+export async function getPlaceDeals(placeId: string): Promise<PlaceDeal[]> {
+  const { data } = await supabase
+    .from('deals')
+    .select('id, dish_name, description, price, original_price, days_of_week, start_time, end_time')
+    .eq('place_id', placeId)
+    .eq('kind', 'promo')
+    .order('created_at', { ascending: true });
+  return (data ?? []) as PlaceDeal[];
+}
 
 // Opinie i menu lokalu — jak app/place-ratings.tsx i hooks/useMenu.ts w apce. Oceny grupowe ukrywa RLS.
 export async function getPlaceExtras(placeId: string) {
-  const [ratings, menu, link, venue] = await Promise.all([
+  const [ratings, menu, link, venue, en] = await Promise.all([
     supabase
       .from('ratings')
       .select('id, user_id, rating, opinion, dishes, dish_entries, created_at, rating_photos(url)')
@@ -121,12 +160,13 @@ export async function getPlaceExtras(placeId: string) {
       .limit(50),
     supabase
       .from('menu_sections')
-      .select('id, name, source, source_url, updated_at, menu_items(id, name, price, description, is_vege, image_url, allergens, is_available)')
+      .select('id, name, name_en, source, source_url, updated_at, menu_items(id, name, name_en, price, description, description_en, is_vege, spice_level, image_url, allergens, is_available)')
       .eq('place_id', placeId)
       .order('position', { ascending: true })
       .order('position', { ascending: true, referencedTable: 'menu_items' }),
     supabase.from('place_menu_links').select('url').eq('place_id', placeId).maybeSingle(),
     supabase.from('venue_details').select('menu_url').eq('place_id', placeId).maybeSingle(),
+    supabase.from('menu_en_places').select('place_id').eq('place_id', placeId).maybeSingle(),
   ]);
 
   const rows = ratings.data ?? [];
@@ -162,6 +202,7 @@ export async function getPlaceExtras(placeId: string) {
     .map((sec) => ({
       id: sec.id,
       name: sec.name,
+      name_en: sec.name_en,
       // Pozycje wyłączone przez właściciela („niedostępne”) nie pokazują się gościom.
       items: ((sec.menu_items ?? []) as (PlaceMenuSection['items'][number] & { is_available: boolean | null })[])
         .filter((it) => it.is_available !== false)
@@ -176,6 +217,68 @@ export async function getPlaceExtras(placeId: string) {
       source: (shown[0]?.source as 'owner' | 'website' | 'photo' | undefined) ?? null,
       updatedAt: shown.reduce<string | null>((max, sec) => (!max || sec.updated_at > max ? sec.updated_at : max), null),
       url: safeUrl(venue.data?.menu_url) || safeUrl(link.data?.url) || safeUrl(shown[0]?.source_url),
+      /** Lokal wskazany do karty po angielsku — tylko wtedy strona ma przełącznik PL | EN. */
+      en: !!en.data,
     },
   };
+}
+
+// Zamawianie na odbiór z karty lokalu (lib/order.ts). null = lokal nie przyjmuje zamówień przez Spoot.
+export async function getOrdering(placeId: string): Promise<Ordering | null> {
+  const { data: v } = await supabase
+    .from('venue_details')
+    .select('orders_enabled, orders_paused, orders_prep_min, hours')
+    .eq('place_id', placeId)
+    .maybeSingle();
+  if (!v?.orders_enabled) return null;
+  const [items, groups, placeRow] = await Promise.all([
+    supabase
+      .from('menu_items')
+      .select('id, price, menu_sections!inner(place_id, source)')
+      .eq('menu_sections.place_id', placeId)
+      .eq('menu_sections.source', 'owner')
+      .eq('is_available', true)
+      .eq('orderable', true)
+      .gt('price', 0), // cena 0 = „u obsługi”, karta jej nie pokazuje
+    supabase
+      .from('option_groups')
+      .select('id, name, required, max_choices, position, option_group_options(id, name, price_delta, is_available, position), menu_item_option_groups(item_id, position)')
+      .eq('place_id', placeId)
+      .order('position'),
+    supabase.from('places').select('hours').eq('id', placeId).maybeSingle(),
+  ]);
+  // Godziny ze strony lokalu mają pierwszeństwo (te widzi gość), panel tylko gdy ich brak — jak w funkcji orders.
+  const hours = parsePlaceHours(placeRow.data?.hours) ?? v.hours;
+  const ordering: Ordering = {
+    placeId,
+    paused: !!v.orders_paused,
+    open: !v.orders_paused && canOrderNow(hours, v.orders_prep_min),
+    // Poza godzinami baner mówi „zamknięte” (nawet gdy zamówienia są też wstrzymane).
+    closed: canOrderNow(hours, v.orders_prep_min) ? null : closedNotice(hours),
+    prepMin: v.orders_prep_min,
+    items: {},
+    groups: {},
+  };
+  for (const it of items.data ?? []) ordering.items[it.id] = { price: Number(it.price), groups: [] };
+  const links: { item_id: string; group_id: string; position: number }[] = [];
+  for (const g of groups.data ?? []) {
+    ordering.groups[g.id] = {
+      id: g.id,
+      name: g.name,
+      required: g.required,
+      max_choices: g.max_choices,
+      options: [...(g.option_group_options ?? [])]
+        .sort((a, b) => a.position - b.position)
+        .map((o) => ({ id: o.id, name: o.name, price_delta: Number(o.price_delta), is_available: o.is_available })),
+    };
+    for (const l of g.menu_item_option_groups ?? []) links.push({ item_id: l.item_id, group_id: g.id, position: l.position });
+  }
+  for (const l of links.sort((a, b) => a.position - b.position)) ordering.items[l.item_id]?.groups.push(l.group_id);
+  return ordering;
+}
+
+// Rezerwacje stolików (lib/reservations.ts): lokal włączył je w panelu. Błąd = brak przycisku.
+export async function getReservable(placeId: string): Promise<boolean> {
+  const { data } = await supabase.from('reservation_settings').select('enabled').eq('place_id', placeId).maybeSingle();
+  return !!data?.enabled;
 }

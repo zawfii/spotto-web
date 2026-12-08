@@ -1,12 +1,14 @@
 'use client';
 
-import { createBrowserClient } from '@supabase/ssr';
-import { useEffect, useState, useCallback, useMemo } from 'react';
-import type { AllergenKey, MenuSection, MenuItem } from '@/lib/owner';
+import { useEffect, useState, useCallback } from 'react';
+import type { AllergenKey, MenuSection, MenuItem, OwnerVenueRef } from '@/lib/owner';
 import { ALLERGENS, allergenLabels } from '@/lib/owner';
 import { formatPrice, pluralPl } from '@/lib/format';
+import { useOwnerVenue } from '@/lib/owner-client';
+import { useOwnerVenueList } from '@/components/owner/VenueContext';
 import { Btn, Card, CardTitle, Eyebrow, Loading, PageHeader, checkCls, inputCls, labelCls } from '@/components/owner/ui';
 import MenuQr from '@/components/owner/MenuQr';
+import CoverPhoto from '@/components/owner/CoverPhoto';
 import MenuEntryRequest from '@/components/owner/MenuEntryRequest';
 
 // Jak getPresetSections w apce (app/owner-panel.tsx).
@@ -35,12 +37,12 @@ const PRESETS: Record<string, string[]> = {
   'Bliski Wschód': ['Meze', 'Kebaby', 'Dania główne', 'Sałatki', 'Desery', 'Napoje'],
 };
 
-const ITEM_COLUMNS = 'id, section_id, name, price, description, is_vege, spice_level, is_available, position, image_url, allergens';
+const ITEM_COLUMNS = 'id, section_id, name, price, description, is_vege, spice_level, is_available, position, image_url, allergens, name_en, description_en';
 const SPICE_LABELS = ['Brak', 'Łagodne', 'Ostre', 'Bardzo ostre'];
 
 type ItemForm = {
   editId: string | null; sectionId: string;
-  name: string; price: string; description: string;
+  name: string; price: string; description: string; name_en: string; description_en: string;
   is_vege: boolean; spice_level: 0 | 1 | 2 | 3; is_available: boolean;
   image_url: string | null; allergens: AllergenKey[] | null; // null = nieuzupełnione, [] = brak alergenów
 };
@@ -48,18 +50,10 @@ type ItemForm = {
 const parsePrice = (s: string) => parseFloat(s.replace(',', '.'));
 
 export default function MenuPage() {
-  const supabase = useMemo(
-    () => createBrowserClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    ),
-    []
-  );
-
-  const [placeId, setPlaceId] = useState<string | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
+  const { supabase, userId, venue, place, loading: venueLoading } = useOwnerVenue();
+  const placeId = venue?.place_id ?? null;
+  const category = place?.category ?? '';
   const [uploading, setUploading] = useState(false);
-  const [category, setCategory] = useState('');
   const [sections, setSections] = useState<MenuSection[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -68,31 +62,32 @@ export default function MenuPage() {
   const [form, setForm] = useState<ItemForm | null>(null);
   // Karta z importu (strona lokalu / zdjęcie) — goście ją widzą, dopóki właściciel nie doda własnej sekcji.
   const [imported, setImported] = useState<{ source: string; items: number } | null>(null);
+  // Kopiowanie menu z innego lokalu konta — tylko gdy tu nie ma jeszcze menu właściciela.
+  const venues = useOwnerVenueList();
+  const [copySources, setCopySources] = useState<OwnerVenueRef[]>([]);
+  const [copying, setCopying] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<number | null>(null);
+  // Lokal wskazany do karty po angielsku (menu_en_places) — tylko wtedy pola po angielsku.
+  const [en, setEn] = useState(false);
 
   const load = useCallback(async () => {
+    if (!venue) return;
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-      setUserId(user.id);
-
-      const { data: vd } = await supabase.from('venue_details').select('place_id').eq('owner_id', user.id).maybeSingle();
-      if (!vd) return;
-      setPlaceId(vd.place_id);
-
-      const [{ data: place }, { data: sectionRows }, { data: importedRows }] = await Promise.all([
-        supabase.from('places').select('category').eq('id', vd.place_id).maybeSingle(),
+      const [{ data: sectionRows }, { data: importedRows }, { data: enRow }] = await Promise.all([
         supabase
           .from('menu_sections')
-          .select(`id, name, position, menu_items(${ITEM_COLUMNS})`)
-          .eq('place_id', vd.place_id)
+          .select(`id, name, name_en, position, menu_items(${ITEM_COLUMNS})`)
+          .eq('place_id', venue.place_id)
           .eq('source', 'owner') // import ze strony/zdjęcia nie jest edytowalny przez właściciela (RLS)
           .order('position', { ascending: true }),
-        supabase.from('menu_sections').select('source, menu_items(id)').eq('place_id', vd.place_id).neq('source', 'owner'),
+        supabase.from('menu_sections').select('source, menu_items(id)').eq('place_id', venue.place_id).neq('source', 'owner'),
+        supabase.from('menu_en_places').select('place_id').eq('place_id', venue.place_id).maybeSingle(),
       ]);
+      setEn(!!enRow);
       setImported(importedRows?.length
         ? { source: importedRows[0].source, items: importedRows.reduce((n, s) => n + (s.menu_items?.length ?? 0), 0) }
         : null);
-      setCategory(place?.category ?? '');
       setSections(
         (sectionRows ?? []).map(s => ({
           ...s,
@@ -102,9 +97,35 @@ export default function MenuPage() {
     } finally {
       setLoading(false);
     }
-  }, [supabase]);
+  }, [supabase, venue]);
 
   useEffect(() => { load(); }, [load]);
+
+  const menuEmpty = !loading && sections.length === 0;
+  useEffect(() => {
+    const others = venues.filter(v => v.place_id !== placeId).map(v => v.place_id);
+    if (!menuEmpty || others.length === 0) return;
+    supabase.from('menu_sections').select('place_id').eq('source', 'owner').in('place_id', others)
+      .then(({ data }) => {
+        const withMenu = new Set((data ?? []).map(r => r.place_id as string));
+        setCopySources(venues.filter(v => withMenu.has(v.place_id)));
+      });
+  }, [supabase, venues, placeId, menuEmpty]);
+
+  async function copyMenu(fromId: string) {
+    if (!placeId) return;
+    setCopying(true);
+    setCopyError(null);
+    try {
+      const { data, error } = await supabase.rpc('copy_owner_menu', { p_from: fromId, p_to: placeId });
+      // np. „Ten lokal ma już menu” z innej karty — przeładowanie pokaże to menu zamiast pustego
+      if (error) { setCopyError(error.message); await load(); return; }
+      setCopied(Number(data));
+      await load();
+    } finally {
+      setCopying(false);
+    }
+  }
 
   const selected = sections.find(s => s.id === selectedId) ?? sections[0] ?? null;
   const itemCount = sections.reduce((n, s) => n + s.menu_items.length, 0);
@@ -130,10 +151,19 @@ export default function MenuPage() {
 
   async function renameSection(section: MenuSection) {
     const name = prompt('Nazwa sekcji', section.name)?.trim();
-    if (!name || name === section.name) return;
-    const { error } = await supabase.from('menu_sections').update({ name }).eq('id', section.id);
+    if (!name) return;
+    const patch: { name: string; name_en?: string | null } = { name };
+    // Anulowanie drugiego pytania zostawia angielską nazwę bez zmian (baza skasuje ją, jeśli zmieniła się polska).
+    const enInput = en ? prompt('Nazwa sekcji po angielsku (dla gości z zagranicy)', section.name_en ?? '') : null;
+    if (enInput != null) patch.name_en = enInput.trim().slice(0, 50) || null;
+    if (name === section.name && (patch.name_en === undefined || patch.name_en === (section.name_en ?? null))) return;
+    let { data, error } = await supabase.from('menu_sections').update(patch).eq('id', section.id).select('name, name_en').single();
+    // Zatwierdzona bez zmian angielska nazwa przy nowej polskiej: baza ją skasowała, zapisujemy ponownie.
+    if (!error && patch.name_en && !data?.name_en) {
+      ({ data, error } = await supabase.from('menu_sections').update({ name_en: patch.name_en }).eq('id', section.id).select('name, name_en').single());
+    }
     if (error) { alert('Nie udało się zapisać: ' + error.message); return; }
-    setSections(prev => prev.map(s => (s.id === section.id ? { ...s, name } : s)));
+    setSections(prev => prev.map(s => (s.id === section.id ? { ...s, ...data } : s)));
   }
 
   async function deleteSection(section: MenuSection) {
@@ -181,6 +211,7 @@ export default function MenuPage() {
       description: form.description.trim() || null,
       is_vege: form.is_vege, spice_level: form.spice_level, is_available: form.is_available,
       image_url: form.image_url, allergens: form.allergens,
+      ...(en ? { name_en: form.name_en.trim() || null, description_en: form.description_en.trim() || null } : null),
     };
 
     if (!form.editId) {
@@ -191,16 +222,28 @@ export default function MenuPage() {
     const current = sections.flatMap(s => s.menu_items).find(i => i.id === form.editId);
     const moved = current && current.section_id !== form.sectionId;
     const position = moved ? sections.find(s => s.id === form.sectionId)?.menu_items.length ?? 0 : current?.position ?? 0;
-    const { error } = await supabase.from('menu_items')
+    // Wiersz z bazy, nie payload: baza kasuje nieaktualne tłumaczenie przy zmianie polskiej nazwy/opisu.
+    let { data, error } = await supabase.from('menu_items')
       .update({ ...payload, section_id: form.sectionId, position })
-      .eq('id', form.editId);
+      .eq('id', form.editId)
+      .select(ITEM_COLUMNS)
+      .single();
+    // Właściciel widział angielski w formularzu, więc zostaje to, co zatwierdził (kasowanie jest dla
+    // zmian bez pól po angielsku, np. z panelu w apce). Drugi zapis: angielski z null na wartość.
+    if (!error && en && ((!data?.name_en && payload.name_en) || (!data?.description_en && payload.description_en))) {
+      ({ data, error } = await supabase.from('menu_items')
+        .update({ name_en: payload.name_en, description_en: payload.description_en })
+        .eq('id', form.editId)
+        .select(ITEM_COLUMNS)
+        .single());
+    }
     if (error) { alert('Nie udało się zapisać: ' + error.message); return; }
     if (moved) {
       await load();
     } else {
       setSections(prev => prev.map(s => ({
         ...s,
-        menu_items: s.menu_items.map(i => (i.id === form.editId ? { ...i, ...payload } : i)),
+        menu_items: s.menu_items.map(i => (i.id === form.editId ? (data as MenuItem) : i)),
       })));
     }
     setForm(null);
@@ -225,12 +268,13 @@ export default function MenuPage() {
   }
 
   const openNew = () => selected && setForm({
-    editId: null, sectionId: selected.id, name: '', price: '', description: '', is_vege: false, spice_level: 0, is_available: true,
-    image_url: null, allergens: null,
+    editId: null, sectionId: selected.id, name: '', price: '', description: '', name_en: '', description_en: '',
+    is_vege: false, spice_level: 0, is_available: true, image_url: null, allergens: null,
   });
   const openEdit = (item: MenuItem) => setForm({
     editId: item.id, sectionId: item.section_id, name: item.name, price: String(item.price),
-    description: item.description ?? '', is_vege: item.is_vege, spice_level: item.spice_level, is_available: item.is_available,
+    description: item.description ?? '', name_en: item.name_en ?? '', description_en: item.description_en ?? '',
+    is_vege: item.is_vege, spice_level: item.spice_level, is_available: item.is_available,
     image_url: item.image_url, allergens: item.allergens,
   });
 
@@ -261,7 +305,7 @@ export default function MenuPage() {
     return { ...f, allergens: next.length ? next : null };
   });
 
-  if (loading) return <Loading />;
+  if (venueLoading || (venue && loading)) return <Loading />;
 
   return (
     <>
@@ -272,6 +316,17 @@ export default function MenuPage() {
       >
         <Btn onClick={openNew} disabled={!selected}>Dodaj danie</Btn>
       </PageHeader>
+
+      {copied !== null && (
+        <p role="status" className="rounded-2xl bg-spoot-tint p-4 font-display font-bold">
+          Skopiowano {copied} {pluralPl(copied, 'danie', 'dania', 'dań')}
+        </p>
+      )}
+
+      {venue && <CoverPhoto supabase={supabase} userId={userId} venueId={venue.id} placeId={venue.place_id} googleUrl={place?.image_url ?? null} />}
+
+      {/* poza pustym stanem: błąd zostaje widoczny także, gdy przeładowanie pokaże menu */}
+      {copyError && <p role="alert" className="text-spoot-danger">{copyError}</p>}
 
       {imported && sections.length === 0 && (
         <p role="status" className="rounded-2xl bg-spoot-tint p-4">
@@ -323,11 +378,25 @@ export default function MenuPage() {
         {/* Dania w wybranej sekcji */}
         <Card className="flex min-w-0 flex-[3_1_440px] flex-col gap-4">
           {!selected ? (
-            <p className="text-spoot-ink2">Brak sekcji. Dodaj pierwszą po lewej, a potem wpisz dania.</p>
+            <>
+              <p className="text-spoot-ink2">Brak sekcji. Dodaj pierwszą po lewej, a potem wpisz dania.</p>
+              {copySources.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {copySources.map(v => (
+                    <Btn key={v.place_id} variant="outline" size="sm" disabled={copying} onClick={() => copyMenu(v.place_id)}>
+                      Skopiuj menu z: {v.place_name}{v.place_district ? ` (${v.place_district})` : ''}
+                    </Btn>
+                  ))}
+                </div>
+              )}
+            </>
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                <div className="grow"><CardTitle>{selected.name}</CardTitle></div>
+                <div className="grow">
+                  <CardTitle>{selected.name}</CardTitle>
+                  {en && <div className="text-xs text-spoot-ink2">{selected.name_en ? `Po angielsku: ${selected.name_en}` : 'Bez nazwy po angielsku — dodasz ją w „Zmień nazwę”'}</div>}
+                </div>
                 <Btn variant="ghost" size="sm" onClick={() => renameSection(selected)}>Zmień nazwę</Btn>
                 <Btn variant="danger" size="sm" onClick={() => deleteSection(selected)}>Usuń sekcję</Btn>
               </div>
@@ -359,6 +428,7 @@ export default function MenuPage() {
                               <span className="font-display font-bold">{item.name}</span>
                               {item.is_vege && <span className="rounded-full bg-spoot-chip px-2 py-px font-display text-[10px] font-bold tracking-[0.5px]">WEGE</span>}
                               {item.spice_level > 0 && <span className="rounded-full bg-spoot-tint px-2 py-px font-display text-[10px] font-bold tracking-[0.5px]">{SPICE_LABELS[item.spice_level].toUpperCase()}</span>}
+                              {en && !item.name_en && <span className="rounded-full border border-spoot-line px-2 py-px font-display text-[10px] font-bold tracking-[0.5px] text-spoot-ink2">BEZ EN</span>}
                               {!item.is_available && <span className="text-xs text-spoot-ink2">· niedostępne</span>}
                             </div>
                             {item.description && <div className="text-xs text-spoot-ink2">{item.description}</div>}
@@ -415,6 +485,21 @@ export default function MenuPage() {
                 Opis
                 <textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Krótki opis zwiększa apetyt" maxLength={240} rows={3} className={`${inputCls} h-auto resize-y py-3`} />
               </label>
+              {en && (
+                <div className="flex flex-col gap-4 border-t border-spoot-line pt-4">
+                  <label className={labelCls}>
+                    Nazwa po angielsku
+                    <input lang="en" value={form.name_en} onChange={e => setForm({ ...form, name_en: e.target.value })} placeholder="np. Beef noodles" maxLength={80} className={inputCls} />
+                  </label>
+                  <label className={labelCls}>
+                    Opis po angielsku
+                    <textarea lang="en" value={form.description_en} onChange={e => setForm({ ...form, description_en: e.target.value })} maxLength={240} rows={3} className={`${inputCls} h-auto resize-y py-3`} />
+                  </label>
+                  <span className="text-xs text-spoot-ink2">
+                    Goście z zagranicy zobaczą to w karcie po angielsku. Zmieniasz polską nazwę lub opis? Sprawdź, czy angielski nadal pasuje. Puste pole = goście zobaczą polski.
+                  </span>
+                </div>
+              )}
               <div className="flex flex-col gap-1.5">
                 <Eyebrow>Zdjęcie dania</Eyebrow>
                 <div className="flex items-center gap-3">

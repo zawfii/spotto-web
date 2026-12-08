@@ -1,5 +1,6 @@
 // lib/owner.ts
 import { SupabaseClient } from '@supabase/supabase-js';
+import { pickVenueId } from '@/lib/panel';
 
 // ─── Typy ────────────────────────────────────────────────────────────────────
 
@@ -39,18 +40,29 @@ export type VenueInfo = {
   reservation_notifications: boolean;
 };
 
-export type VenueStats = {
-  savedCount: number;
-  avgRating: number;
-  reviewCount: number;
+/** Lokal z listy lokali konta (przełącznik w panelu). */
+export type OwnerVenueRef = {
+  place_id: string;
+  place_name: string;
+  place_district: string | null;
+  place_category: string;
+};
+
+// owner_venue_counts za okres [p_from, p_to); *_total i rating_avg liczone od początku.
+export type VenueCounts = {
+  views: number;
+  menu_clicks: number;
+  saves_new: number;
+  saves_total: number;
+  // osoby, których pierwszy zapis przyszedł z filmiku; reszta zapisała w apce
+  saves_tiktok: number;
+  saves_instagram: number;
+  reviews_new: number;
+  reviews_total: number;
+  rating_avg: number | null;
 };
 
 export type VenueAnalytics = {
-  views: number;
-  menu_clicks: number;
-  saves_total: number;
-  saves_tiktok: number;
-  saves_instagram: number;
   best_days: { day: string; count: number }[];
 };
 
@@ -64,11 +76,19 @@ export type Review = {
   created_at: string;
   /** Odpowiedź właściciela (rating_replies). */
   reply: string | null;
+  /** „Co nie pasowało?” przy niskiej ocenie (rating_feedback, widzi tylko właściciel); kontakt tylko za zgodą gościa. */
+  feedback: {
+    reasons: string[];
+    comment: string | null;
+    contact_email: string | null;
+    contact_phone: string | null;
+  } | null;
 };
 
 export type MenuSection = {
   id: string;
   name: string;
+  name_en?: string | null; // karta po angielsku — tylko lokale z menu_en_places
   position: number;
   menu_items: MenuItem[];
 };
@@ -85,6 +105,8 @@ export type MenuItem = {
   position: number;
   image_url: string | null;
   allergens: AllergenKey[] | null; // null = nieuzupełnione, [] = brak alergenów
+  name_en?: string | null;
+  description_en?: string | null;
 };
 
 // 14 alergenów, które restauracje w UE muszą podawać — klucze jak w menu_items.allergens.
@@ -123,31 +145,55 @@ export type VenuePhoto = {
 
 // ─── Funkcje ─────────────────────────────────────────────────────────────────
 
-/** Pobiera venue_details + dane places dla zalogowanego właściciela.
- *  Zwraca null jeśli właściciel nie ma zatwierdzonego lokalu. */
-export async function getOwnerVenue(
+/** Zatwierdzone lokale właściciela, alfabetycznie po nazwie (remis → po place_id). */
+export async function getOwnerVenues(
   supabase: SupabaseClient,
   userId: string
-): Promise<VenueInfo | null> {
-  const { data: vd } = await supabase
-    .from('venue_details')
-    .select('*')
-    .eq('owner_id', userId)
-    .maybeSingle();
+): Promise<OwnerVenueRef[]> {
+  const { data: rows } = await supabase.from('venue_details').select('place_id').eq('owner_id', userId);
+  const ids = (rows ?? []).map(r => r.place_id as string);
+  if (ids.length === 0) return [];
 
+  const { data: places } = await supabase.from('places').select('id, name, category, district').in('id', ids);
+  const byId = new Map((places ?? []).map(p => [p.id as string, p]));
+
+  return ids
+    .map(id => {
+      const p = byId.get(id);
+      return {
+        place_id: id,
+        place_name: p?.name ?? 'Twój lokal',
+        place_district: p?.district ?? null,
+        place_category: p?.category ?? '',
+      };
+    })
+    // remis nazw (sieć) po id: venue_details bez ORDER BY, a „pierwszy” lokal nie może skakać
+    .sort((a, b) => a.place_name.localeCompare(b.place_name, 'pl') || a.place_id.localeCompare(b.place_id));
+}
+
+/** Pobiera venue_details + dane places wybranego lokalu (`wanted` z ciasteczka, jeśli należy
+ *  do konta; inaczej pierwszy) i listę lokali konta. Null, gdy konto nie ma zatwierdzonego lokalu. */
+export async function getOwnerVenue(
+  supabase: SupabaseClient,
+  userId: string,
+  wanted?: string
+): Promise<{ venue: VenueInfo; venues: OwnerVenueRef[] } | null> {
+  const venues = await getOwnerVenues(supabase, userId);
+  const placeId = pickVenueId(venues.map(v => v.place_id), wanted);
+  if (!placeId) return null;
+
+  const [{ data: vd }, { data: place }] = await Promise.all([
+    supabase.from('venue_details').select('*').eq('place_id', placeId).eq('owner_id', userId).maybeSingle(),
+    supabase.from('places').select('image_url').eq('id', placeId).maybeSingle(),
+  ]);
   if (!vd) return null;
 
-  const { data: place } = await supabase
-    .from('places')
-    .select('name, category, district, image_url')
-    .eq('id', vd.place_id)
-    .maybeSingle();
-
-  return {
-    place_id: vd.place_id as string,
-    place_name: place?.name ?? 'Twój lokal',
-    place_category: place?.category ?? '',
-    place_district: place?.district ?? null,
+  const ref = venues.find(v => v.place_id === placeId)!;
+  const venue: VenueInfo = {
+    place_id: placeId,
+    place_name: ref.place_name,
+    place_category: ref.place_category,
+    place_district: ref.place_district,
     place_image_url: place?.image_url ?? null,
     description: vd.description ?? '',
     phone: vd.phone ?? '',
@@ -158,35 +204,7 @@ export async function getOwnerVenue(
     is_premium: vd.is_premium ?? false,
     reservation_notifications: vd.reservation_notifications ?? true,
   };
-}
-
-/** Pobiera podstawowe statystyki lokalu: zapisania, ocena, liczba opinii. */
-export async function fetchStats(
-  supabase: SupabaseClient,
-  placeId: string
-): Promise<VenueStats> {
-  const [savedRes, ratingsRes] = await Promise.all([
-    supabase
-      .from('spoot_list_places')
-      .select('id', { count: 'exact', head: true })
-      .eq('place_id', placeId),
-    supabase
-      .from('ratings')
-      .select('id, rating')
-      .eq('place_id', placeId),
-  ]);
-
-  const savedCount = savedRes.count ?? 0;
-  const ratingRows = ratingsRes.data ?? [];
-  const reviewCount = ratingRows.length;
-  const avgRating =
-    reviewCount > 0
-      ? Math.round(
-          (ratingRows.reduce((s, r) => s + Number(r.rating), 0) / reviewCount) * 10
-        ) / 10
-      : 0;
-
-  return { savedCount, avgRating, reviewCount };
+  return { venue, venues };
 }
 
 export type StatsRange = { from: Date; to: Date };
@@ -194,7 +212,31 @@ export type StatsRange = { from: Date; to: Date };
 /** Ostatnie `days` dni, do teraz. */
 export const lastDays = (days: number): StatsRange => ({ from: new Date(Date.now() - days * 86400000), to: new Date() });
 
-/** Pobiera analitykę z wybranego okresu: wyświetlenia, kliknięcia menu; zapisy i źródła są łączne. */
+/** Okres tej samej długości tuż przed `r` — do porównania „od poprzedniego okresu”. */
+export function previousRange(r: StatsRange): StatsRange {
+  const len = r.to.getTime() - r.from.getTime();
+  return { from: new Date(r.from.getTime() - len), to: r.from };
+}
+
+/** Liczby lokalu z okresu (owner_venue_counts). Błąd → null: kafelki pokazują „—”, reszta strony działa. */
+export async function fetchCounts(
+  supabase: SupabaseClient,
+  placeId: string,
+  range: StatsRange
+): Promise<VenueCounts | null> {
+  const { data, error } = await supabase.rpc('owner_venue_counts', {
+    p_place_id: placeId,
+    p_from: range.from.toISOString(),
+    p_to: range.to.toISOString(),
+  });
+  if (error) {
+    console.error('[owner] counts:', error.message);
+    return null;
+  }
+  return data as VenueCounts;
+}
+
+/** Wyświetlenia według dnia tygodnia z wybranego okresu. Liczby i źródła zapisów — fetchCounts. */
 export async function fetchAnalytics(
   supabase: SupabaseClient,
   placeId: string,
@@ -203,9 +245,6 @@ export async function fetchAnalytics(
   const from = range.from.toISOString();
   const to = range.to.toISOString();
   const DAY_NAMES = ['Nd', 'Pon', 'Wt', 'Śr', 'Czw', 'Pt', 'Sob'];
-  const events = (type: string) =>
-    supabase.from('place_events').select('id', { count: 'exact', head: true })
-      .eq('place_id', placeId).eq('event_type', type).gte('created_at', from).lte('created_at', to);
 
   // Daty wyświetleń stronami po 1000 (limit API) — przy roku jedna strona nie wystarcza.
   // ponytail: sufit 20 000 wyświetleń na wykres dni tygodnia; powyżej przenieść liczenie do funkcji w bazie.
@@ -221,24 +260,11 @@ export async function fetchAnalytics(
     return out;
   }
 
-  const [viewsRes, menuRes, savesRes, socialRes, dates] = await Promise.all([
-    events('view'),
-    events('menu_click'),
-    supabase.from('spoot_list_places').select('id', { count: 'exact', head: true }).eq('place_id', placeId),
-    supabase.from('social_posts').select('source').eq('place_id', placeId).in('source', ['tiktok', 'instagram']),
-    viewDates(),
-  ]);
-
-  const socialRows = socialRes.data ?? [];
+  const dates = await viewDates();
   const dayCounts = [0, 0, 0, 0, 0, 0, 0];
   dates.forEach(d => { dayCounts[new Date(d).getDay()]++; });
 
   return {
-    views: viewsRes.count ?? 0,
-    menu_clicks: menuRes.count ?? 0,
-    saves_total: savesRes.count ?? 0,
-    saves_tiktok: socialRows.filter(r => r.source === 'tiktok').length,
-    saves_instagram: socialRows.filter(r => r.source === 'instagram').length,
     best_days: DAY_NAMES.map((day, i) => ({ day, count: dayCounts[i] })),
   };
 }
@@ -248,7 +274,7 @@ export async function fetchReviews(
   supabase: SupabaseClient,
   placeId: string
 ): Promise<Review[]> {
-  const [{ data: ratingRows }, { data: replyRows }] = await Promise.all([
+  const [{ data: ratingRows }, { data: replyRows }, { data: feedbackRows }] = await Promise.all([
     supabase
       .from('ratings')
       .select('id, user_id, rating, opinion, tags, created_at')
@@ -256,6 +282,10 @@ export async function fetchReviews(
       .order('created_at', { ascending: false })
       .limit(500),
     supabase.from('rating_replies').select('rating_id, body').eq('place_id', placeId),
+    supabase
+      .from('rating_feedback')
+      .select('rating_id, reasons, comment, contact_email, contact_phone')
+      .eq('place_id', placeId),
   ]);
 
   if (!ratingRows || ratingRows.length === 0) return [];
@@ -270,17 +300,24 @@ export async function fetchReviews(
     (profiles ?? []).map(p => [p.id, p.display_name])
   );
   const replyMap = Object.fromEntries((replyRows ?? []).map(r => [r.rating_id, r.body as string]));
+  const feedbackMap = Object.fromEntries((feedbackRows ?? []).map(f => [f.rating_id, f]));
 
-  return ratingRows.map(r => ({
-    id: r.id,
-    user_id: r.user_id,
-    display_name: nameMap[r.user_id] ?? 'Użytkownik',
-    rating: Number(r.rating),
-    opinion: r.opinion ?? null,
-    tags: r.tags ?? [],
-    created_at: r.created_at,
-    reply: replyMap[r.id] ?? null,
-  }));
+  return ratingRows.map(r => {
+    const f = feedbackMap[r.id];
+    return {
+      id: r.id,
+      user_id: r.user_id,
+      display_name: nameMap[r.user_id] ?? 'Użytkownik',
+      rating: Number(r.rating),
+      opinion: r.opinion ?? null,
+      tags: r.tags ?? [],
+      created_at: r.created_at,
+      reply: replyMap[r.id] ?? null,
+      feedback: f
+        ? { reasons: f.reasons ?? [], comment: f.comment ?? null, contact_email: f.contact_email ?? null, contact_phone: f.contact_phone ?? null }
+        : null,
+    };
+  });
 }
 
 /** Pobiera sekcje menu z pozycjami dla danego lokalu. */
