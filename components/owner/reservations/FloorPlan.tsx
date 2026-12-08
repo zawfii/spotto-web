@@ -70,7 +70,8 @@ export default function FloorPlan({ room, tables, state, fit, dim, selected, onP
   const O = 0.5;
   const raw = planSize([...laid, ...decor], 1, MIN_W, MIN_H);
   const size = { w: raw.w + O, h: raw.h + O };
-  const cell = width ? Math.max(20, Math.min(CELL, width / size.w)) : CELL;
+  // Sala wypełnia całą szerokość karty: kratka rośnie do 48 px (duży ekran), maleje do 20 px (telefon), dalej przewijanie.
+  const cell = width ? Math.max(20, Math.min(48, width / size.w)) : CELL;
   const big = cell >= 32; // podpis pod nazwą tylko, gdy się mieści
 
   return (

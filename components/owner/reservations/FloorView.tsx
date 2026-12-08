@@ -5,8 +5,8 @@
 // Projekt: repo Spoot, docs/superpowers/specs/2026-12-08-plan-sali-design.md (kanwa SalaTeraz, SalaTelefon).
 
 import { useState } from 'react';
-import { Btn, NavIcon, NAV_ICONS } from '@/components/owner/ui';
-import { durationFor, peoplePl, type ReservationRow, type Room, type Rule, type Table, type VenueStatusTo } from '@/lib/reservations';
+import { Btn, btnCls, NavIcon, NAV_ICONS } from '@/components/owner/ui';
+import { durationFor, peoplePl, phoneLabel, type ReservationRow, type Room, type Rule, type Table, type VenueStatusTo } from '@/lib/reservations';
 import { callList, fitFor, hm, tableState, type FloorRes } from './floor';
 import { showTimes } from './sala';
 import { durLabel, plural, seatsPl, warsawMinutes } from './day';
@@ -125,6 +125,9 @@ export default function FloorView({
           : `Rezerwacja na ${hm(r.s)}: ${who}. Jeszcze ich nie ma (${st.sub.slice(1)}).`;
     const list = fr.filter((x) => x.table_id === sel.id && ROW_STATE[x.status]).sort((a, b) => a.s - b.s);
     const walkin: AddInitial = { tableId: sel.id, party: party || undefined, source: 'walkin' };
+    // Telefon gościa: przy spóźnionych to pierwsza rzecz do zrobienia.
+    const phone = st.res ? rows.find((x) => x.id === r.id)?.guest_phone : null;
+    const late = st.kind === 'late';
     card = (
       <>
         <div className="flex items-start gap-2">
@@ -149,6 +152,9 @@ export default function FloorView({
           {!list.length && <span className="py-2.5 text-sm text-spoot-ink2">{nowMin != null ? 'Dziś' : 'Tego dnia'} bez rezerwacji na ten stolik.</span>}
         </div>
         <div className="flex flex-wrap gap-2">
+          {phone && late && (
+            <a href={`tel:+${phone}`} className={btnCls()}><NavIcon>{PHONE}</NavIcon>Zadzwoń {phoneLabel(phone)}</a>
+          )}
           {(st.kind === 'free' || (st.kind === 'soon' && !live)) && (
             <Btn onClick={() => add({ time, party: party || undefined, tableId: sel.id, source: 'phone' })}>Wpisz rezerwację</Btn>
           )}
@@ -161,11 +167,14 @@ export default function FloorView({
             </>
           )}
           {st.kind === 'busy' && r.status === 'seated' && <Btn disabled={busy} onClick={() => onStatus(r.id, 'finished')}>Wyszli, zwolnij stolik</Btn>}
-          {st.kind === 'late' && (
+          {late && (
             <>
-              <Btn disabled={busy} onClick={() => onStatus(r.id, 'seated')}>Przyszli</Btn>
+              <Btn variant={phone ? 'outline' : undefined} disabled={busy} onClick={() => onStatus(r.id, 'seated')}>Przyszli</Btn>
               {r.status === 'confirmed' && <Btn variant="outline" disabled={busy} onClick={() => onStatus(r.id, 'no_show', NO_SHOW_Q)}>Nie przyszli</Btn>}
             </>
+          )}
+          {phone && !late && (
+            <a href={`tel:+${phone}`} className={btnCls('outline')}><NavIcon>{PHONE}</NavIcon>Zadzwoń {phoneLabel(phone)}</a>
           )}
         </div>
       </>
