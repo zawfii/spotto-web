@@ -23,6 +23,19 @@ export function shortCode(id: string): string {
   return `${hex.slice(0, 4)}-${hex.slice(4, 8)}`;
 }
 
+/** Karta gościa w panelu (skan i lista): gość nie ma imienia, więc krótki numer. */
+export function guestCardName(id: string): string {
+  return `Karta Wallet · ${shortCode(id)}`;
+}
+
+export type Cardholder = { id: string; display_name: string; stamp_count: number };
+
+/** Lista „Goście z pieczątkami”: osoby z apki i karty gości (owner_wallet_cards) z co najmniej jedną pieczątką, od najwięcej. */
+export function withGuestCards(users: Cardholder[], cards: { id: string; stamp_count: number }[]): Cardholder[] {
+  const guests = cards.filter(c => c.stamp_count > 0).map(c => ({ id: c.id, display_name: guestCardName(c.id), stamp_count: c.stamp_count }));
+  return [...users, ...guests].sort((a, b) => b.stamp_count - a.stamp_count);
+}
+
 export function cardStorageKey(placeId: string): string {
   return `spoot_card_${placeId}`;
 }

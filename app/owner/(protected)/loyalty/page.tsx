@@ -3,15 +3,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LOYALTY_NOTE } from '@/lib/website-packages';
 import { useOwnerVenue } from '@/lib/owner-client';
-import { CARD_PALETTES, CARD_PATTERNS, UUID_RE, maxTierStamps, nextRewardLabel, resolveCardDesign } from '@/lib/owner-loyalty';
+import { CARD_PALETTES, CARD_PATTERNS, maxTierStamps, nextRewardLabel, resolveCardDesign } from '@/lib/owner-loyalty';
 import type { AddStampResult, LoyaltyCardDesign, LoyaltyTier, PaletteKey } from '@/lib/owner-loyalty';
 import { pluralPl } from '@/lib/format';
+import { guestCardName, parseCardCode, withGuestCards } from '@/lib/wallet-card';
+import type { Cardholder } from '@/lib/wallet-card';
+import LinkQr from '@/components/owner/LinkQr';
 import LoyaltyCardFace from '@/components/owner/LoyaltyCardFace';
 import QrScanner from '@/components/owner/QrScanner';
+import WalletMessages from '@/components/owner/WalletMessages';
 import { Btn, Card, CardTitle, Eyebrow, Initial, Loading, NavIcon, NAV_ICONS, PageHeader, StatCard, checkCls, inputCls } from '@/components/owner/ui';
 
-type Cardholder = { user_id: string; display_name: string; stamp_count: number };
-type Customer = { id: string; display_name: string; stamp_count: number };
+type Customer = { kind: 'user' | 'guest'; id: string; display_name: string; stamp_count: number };
+// owner_wallet_cards: wszystkie karty gości lokalu (też z zerem pieczątek) i odebrane nagrody na nich.
+type WalletCard = { id: string; stamp_count: number; messages_consent: boolean };
+type WalletCards = { cards: WalletCard[]; redeemed: number };
 type ScanStep =
   | { step: 'scanning' }
   | { step: 'loading' }
@@ -31,6 +37,7 @@ export default function LoyaltyPage() {
 
   const [cardholders, setCardholders] = useState<Cardholder[]>([]);
   const [redeemed, setRedeemed] = useState(0);
+  const [walletCards, setWalletCards] = useState<WalletCard[]>([]);
   const [scan, setScan] = useState<ScanStep | null>(null);
 
   useEffect(() => {
@@ -42,9 +49,11 @@ export default function LoyaltyPage() {
 
   const loadCardholders = useCallback(async () => {
     if (!venue) return;
-    const [stampsRes, redemptionsRes] = await Promise.all([
+    // RLS: loyalty_stamps i loyalty_redemptions pokazują właścicielowi tylko osoby z apki; karty gości daje owner_wallet_cards.
+    const [stampsRes, redemptionsRes, walletRes] = await Promise.all([
       supabase.from('loyalty_stamps').select('user_id, stamp_count').eq('place_id', venue.place_id).gt('stamp_count', 0).order('stamp_count', { ascending: false }),
       supabase.from('loyalty_redemptions').select('id', { count: 'exact', head: true }).eq('place_id', venue.place_id),
+      supabase.rpc('owner_wallet_cards', { p_place_id: venue.place_id }),
     ]);
     const rows = stampsRes.data ?? [];
     const ids = rows.map(r => r.user_id);
@@ -52,8 +61,10 @@ export default function LoyaltyPage() {
       ? await supabase.from('profiles').select('id, display_name').in('id', ids)
       : { data: [] as { id: string; display_name: string | null }[] };
     const names = Object.fromEntries((profiles ?? []).map(p => [p.id, p.display_name]));
-    setCardholders(rows.map(r => ({ user_id: r.user_id, display_name: names[r.user_id] || 'Gość', stamp_count: r.stamp_count })));
-    setRedeemed(redemptionsRes.count ?? 0);
+    const wallet = (walletRes.data as WalletCards | null) ?? { cards: [], redeemed: 0 };
+    setWalletCards(wallet.cards);
+    setCardholders(withGuestCards(rows.map(r => ({ id: r.user_id, display_name: names[r.user_id] || 'Gość', stamp_count: r.stamp_count })), wallet.cards));
+    setRedeemed((redemptionsRes.count ?? 0) + wallet.redeemed);
   }, [supabase, venue]);
 
   useEffect(() => { loadCardholders(); }, [loadCardholders]);
@@ -114,23 +125,37 @@ export default function LoyaltyPage() {
   async function handleCode(raw: string) {
     if (!venue) return;
     setScan({ step: 'loading' });
-    const id = raw.trim();
-    if (!UUID_RE.test(id)) { setScan({ step: 'error', message: 'To nie jest kod lojalnościowy Spoot.' }); return; }
+    const code = parseCardCode(raw);
+    if (!code) { setScan({ step: 'error', message: 'To nie jest kod lojalnościowy Spoot.' }); return; }
+    if (code.kind === 'guest') {
+      const { data, error } = await supabase.rpc('owner_wallet_cards', { p_place_id: venue.place_id });
+      if (error) { setScan({ step: 'error', message: error.message }); return; }
+      const card = (data as WalletCards).cards.find(c => c.id === code.id);
+      if (!card) { setScan({ step: 'error', message: 'Ta karta należy do innego lokalu.' }); return; }
+      setScan({ step: 'confirm', customer: { kind: 'guest', id: card.id, display_name: guestCardName(card.id), stamp_count: card.stamp_count } });
+      return;
+    }
+    const id = code.id;
     const [{ data: profile }, { data: stamp }] = await Promise.all([
       supabase.from('profiles').select('id, display_name').eq('id', id).maybeSingle(),
       supabase.from('loyalty_stamps').select('stamp_count').eq('place_id', venue.place_id).eq('user_id', id).maybeSingle(),
     ]);
     if (!profile) { setScan({ step: 'error', message: 'Nie znaleziono użytkownika Spoot dla tego kodu.' }); return; }
-    setScan({ step: 'confirm', customer: { id: profile.id, display_name: profile.display_name || 'Użytkownik', stamp_count: stamp?.stamp_count ?? 0 } });
+    setScan({ step: 'confirm', customer: { kind: 'user', id: profile.id, display_name: profile.display_name || 'Użytkownik', stamp_count: stamp?.stamp_count ?? 0 } });
   }
 
   async function confirmStamp(customer: Customer) {
     if (!venue) return;
     setScan({ step: 'loading' });
-    const { data, error } = await supabase.rpc('add_loyalty_stamp', { p_place_id: venue.place_id, p_customer_id: customer.id });
+    const guest = customer.kind === 'guest';
+    const { data, error } = guest
+      ? await supabase.rpc('add_guest_stamp', { p_guest_card_id: customer.id })
+      : await supabase.rpc('add_loyalty_stamp', { p_place_id: venue.place_id, p_customer_id: customer.id });
     if (error) { setScan({ step: 'error', message: error.message }); return; }
     // Odświeża kartę w Apple Wallet klienta; błąd nie blokuje wyniku.
-    supabase.functions.invoke('wallet-pass/notify', { body: { customerId: customer.id } }).catch(() => {});
+    supabase.functions
+      .invoke(guest ? 'guest-pass/notify' : 'wallet-pass/notify', { body: guest ? { guestCardId: customer.id } : { customerId: customer.id } })
+      .catch(() => {});
     setScan({ step: 'result', result: data as AddStampResult });
     loadCardholders();
   }
@@ -150,10 +175,11 @@ export default function LoyaltyPage() {
   if (venueLoading) return <Loading />;
 
   const fullCount = cardholders.filter(c => required > 0 && c.stamp_count >= required).length;
+  const walletOn = !!venue?.wallet_card_enabled;
 
   return (
     <>
-      <PageHeader eyebrow="Pieczątki" title="Karta stałego gościa" sub={`Goście zbierają pieczątki w aplikacji Spoot, Ty ustalasz progi i nagrody. ${LOYALTY_NOTE}`}>
+      <PageHeader eyebrow="Pieczątki" title="Karta stałego gościa" sub={`Goście zbierają pieczątki ${walletOn ? 'w Apple Wallet albo ' : ''}w aplikacji Spoot, Ty ustalasz progi i nagrody. ${LOYALTY_NOTE}`}>
         <span role="status" className="self-center font-display text-[13px] font-bold">{saved ? 'Zapisano' : ''}</span>
         <Btn variant="outline" onClick={() => setScan({ step: 'scanning' })} disabled={!programLive} title={programLive ? undefined : 'Najpierw włącz program, dodaj próg nagrody i zapisz'}>Skanuj kartę gościa</Btn>
         <Btn onClick={save} disabled={saving}>{saving ? 'Zapisuję…' : 'Zapisz zmiany'}</Btn>
@@ -213,6 +239,7 @@ export default function LoyaltyPage() {
                 <StatCard label="Aktywni" value={cardholders.length} />
                 <StatCard label="Pełne karty" value={fullCount} />
                 <StatCard label="Odebrane" value={redeemed} />
+                {walletOn && <StatCard label="Karty w Wallet" value={walletCards.length} />}
               </section>
 
               <Card className="pb-1">
@@ -225,7 +252,7 @@ export default function LoyaltyPage() {
                 ) : (
                   <ul>
                     {cardholders.map(c => (
-                      <li key={c.user_id} className="flex gap-3 border-t border-spoot-line py-3.5">
+                      <li key={c.id} className="flex gap-3 border-t border-spoot-line py-3.5">
                         <Initial name={c.display_name} />
                         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                           <div className="flex gap-2">
@@ -334,6 +361,19 @@ export default function LoyaltyPage() {
         )}
       </div>
 
+      {venue && walletOn && (
+        <div className="flex flex-wrap items-stretch gap-6">
+          <LinkQr
+            url={`https://spootme.pl/karta/${place?.slug ?? venue.place_id}`}
+            title="Plakat z kodem karty"
+            hint="Wydrukuj i postaw przy kasie: gość skanuje i ma kartę w telefonie, bez aplikacji."
+            print="Zeskanuj i zbieraj pieczątki w telefonie"
+            filename="spoot-karta-qr.png"
+          />
+          <WalletMessages placeId={venue.place_id} consentCount={walletCards.filter(c => c.messages_consent).length} />
+        </div>
+      )}
+
       {scan && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setScan(null)}>
           <div
@@ -353,7 +393,7 @@ export default function LoyaltyPage() {
             {scan.step === 'scanning' && (
               <>
                 <QrScanner onCode={handleCode} />
-                <p className="text-spoot-ink2">Poproś gościa o kod z aplikacji Spoot (Profil → Mój kod QR) i pokaż go kamerze komputera.</p>
+                <p className="text-spoot-ink2">Poproś gościa o kod {walletOn ? 'z karty w Apple Wallet albo ' : ''}z aplikacji Spoot (Profil → Mój kod QR) i pokaż go kamerze komputera.</p>
               </>
             )}
             {scan.step === 'loading' && <Loading />}

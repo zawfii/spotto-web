@@ -11,9 +11,10 @@ export type OwnerVenueRow = {
   loyalty_enabled: boolean | null;
   loyalty_tiers: LoyaltyTier[] | null;
   loyalty_card_design: LoyaltyCardDesign | null;
+  wallet_card_enabled: boolean | null;
 };
 
-export type OwnerPlace = { name: string; category: string | null; district: string | null; image_url: string | null };
+export type OwnerPlace = { name: string; category: string | null; district: string | null; image_url: string | null; slug: string | null };
 
 export function useSupabase() {
   return useMemo(
@@ -41,13 +42,13 @@ export function useOwnerVenue() {
       setUserId(user.id);
       const { data: vd } = await supabase
         .from('venue_details')
-        .select('id, place_id, loyalty_enabled, loyalty_tiers, loyalty_card_design')
+        .select('id, place_id, loyalty_enabled, loyalty_tiers, loyalty_card_design, wallet_card_enabled')
         .eq('owner_id', user.id)
         .eq('place_id', placeId)
         .maybeSingle();
       setVenue(vd as OwnerVenueRow | null);
       if (!vd) { setPlace(null); return; } // brak lokalu — nie zostawiaj starego
-      const { data: p } = await supabase.from('places').select('name, category, district, image_url').eq('id', vd.place_id).maybeSingle();
+      const { data: p } = await supabase.from('places').select('name, category, district, image_url, slug').eq('id', vd.place_id).maybeSingle();
       setPlace(p as OwnerPlace | null);
     } finally {
       setLoading(false);
