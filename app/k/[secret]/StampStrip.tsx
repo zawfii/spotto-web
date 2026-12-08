@@ -10,7 +10,7 @@ type Props = { count: number; tiers: LoyaltyTier[]; design: LoyaltyCardDesign | 
 
 export default function StampStrip({ count, tiers, design, placeImageUrl }: Props) {
   const max = maxTierStamps(tiers);
-  if (!max) return null;
+  if (!max || max > 50) return null; // ponytail: jak w guest-pass stripStamps — powyżej 50 kółek nie rysujemy
   const { palette, logo } = resolveCardDesign(design, placeImageUrl);
   const mark = labelColor(palette);
   const n = Math.max(0, Math.min(count, max));
