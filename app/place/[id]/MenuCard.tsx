@@ -7,14 +7,16 @@ import { MENU_TEXT, allergenLabelsEn, type MenuLang } from '@/lib/menu-lang';
 import type { getPlaceExtras } from '@/lib/supabase';
 import { AddButton } from './Order';
 
-// Karta dań jak zakładka Menu w apce (components/PlaceMenu.tsx): sekcje zawsze rozwinięte,
-// dania ze zdjęciem w siatce kafli, reszta jak drukowana karta, dotknięcie kafla otwiera danie.
+// Karta dań jak zakładka Menu w apce (components/PlaceMenu.tsx). Karta ze zdjęciami ma dwa widoki do wyboru
+// dla gościa (zapamiętany w przeglądarce): lista z miniaturą po prawej (domyślnie) albo kafle w dwóch kolumnach.
+// Dania bez zdjęcia — jak drukowana karta. Dotknięcie zdjęcia otwiera danie.
 // Po przewinięciu u góry zostają nazwa lokalu i kategorie; aktywna kategoria idzie za przewijaniem.
 
 type Menu = Awaited<ReturnType<typeof getPlaceExtras>>['menu'];
 type Item = Menu['sections'][number]['items'][number];
 type Viewer = { section: string; items: Item[]; index: number };
 type StickyPlace = { name: string; image: string | null; rating: string | null };
+type View = 'list' | 'grid';
 
 const GREEN = '#164938';
 const INK = '#03271a';
@@ -26,8 +28,10 @@ const MANROPE = 'var(--font-manrope), sans-serif';
 const CHIPS_H = 52;
 // Wiersz z nazwą lokalu, który dokleja się nad kategoriami po przewinięciu.
 const NAME_H = 48;
-// Na stronie lokalu (poza wejściem z „Menu” w Google / kodu QR) dłuższa karta jest przycięta do „Pokaż całe menu”.
-const PREVIEW_ITEMS = 8;
+// Na stronie lokalu (poza wejściem z „Menu” w Google / kodu QR) dłuższa karta pokazuje pierwsze dania w całości
+// i „Pokaż całe menu”. Reszta jest w DOM-ie, tylko schowana. Jednego-dwóch dań nie chowamy za przyciskiem.
+const PREVIEW_ITEMS = 5;
+const VIEW_KEY = 'spoot.menu-view';
 
 const count = (n: number, lang: MenuLang) =>
   lang === 'en' ? `${n} ${n === 1 ? 'item' : 'items'}` : `${n} ${pluralPl(n, 'pozycja', 'pozycje', 'pozycji')}`;
@@ -55,7 +59,14 @@ export function MenuCard({ menu: data, preview = false, initialLang = 'pl', scor
   const [active, setActive] = useState(menu.sections[0]?.id);
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const total = menu.sections.reduce((n, sec) => n + sec.items.length, 0);
-  const [expanded, setExpanded] = useState(!preview || total <= PREVIEW_ITEMS);
+  const [expanded, setExpanded] = useState(!preview || total <= PREVIEW_ITEMS + 2);
+  // Podgląd: pierwsze dania karty, zawsze całe (bez ucinania w pół kafla).
+  const shown = expanded ? null : new Set(menu.sections.flatMap((sec) => sec.items).slice(0, PREVIEW_ITEMS).map((it) => it.id));
+  const isShown = (it: Item) => !shown || shown.has(it.id);
+  // Widok do wyboru tylko w karcie ze zdjęciami — bez nich oba wyglądają tak samo.
+  const hasPhotos = menu.sections.some((sec) => sec.items.some((it) => it.image_url));
+  const [view, setView] = useState<View>('list');
+  const effView: View = hasPhotos ? view : 'grid';
   const [stuck, setStuck] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -88,6 +99,20 @@ export function MenuCard({ menu: data, preview = false, initialLang = 'pl', scor
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Wybór widoku z poprzedniej wizyty (localStorage bywa zablokowany — wtedy domyślna lista).
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(VIEW_KEY) === 'grid') setView('grid');
+    } catch {}
+  }, []);
+
+  function pickView(v: View) {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {}
+  }
+
   // Aktywna kategoria zawsze widoczna w pasku (przy wielu sekcjach pasek się przewija).
   useEffect(() => {
     const row = chipsRow.current;
@@ -105,9 +130,12 @@ export function MenuCard({ menu: data, preview = false, initialLang = 'pl', scor
 
   return (
     <div lang={lang}>
-      <div style={{ minHeight: 44, display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div style={{ minHeight: 44, display: 'flex', alignItems: 'center', gap: 8 }}>
         <div style={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <h2 style={{ ...st.eyebrow, margin: 0 }}>MENU · {count(total, lang).toUpperCase()}</h2>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+            <h2 style={st.title}>Menu</h2>
+            <span style={{ fontSize: 13, color: INK2, whiteSpace: 'nowrap' }}>{count(total, lang)}</span>
+          </div>
           {menu.source && menu.source !== 'owner' && (
             <span style={{ fontSize: 12, color: INK2 }}>
               {menu.source === 'photo' ? t.fromPhoto : t.fromWebsite}
@@ -115,6 +143,23 @@ export function MenuCard({ menu: data, preview = false, initialLang = 'pl', scor
             </span>
           )}
         </div>
+        {hasPhotos && (
+          <div role="group" aria-label={t.view} style={st.viewBar}>
+            {(['list', 'grid'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={v === effView}
+                aria-label={v === 'list' ? t.list : t.tiles}
+                title={v === 'list' ? t.list : t.tiles}
+                onClick={() => pickView(v)}
+                style={{ ...st.viewBtn, ...(v === effView ? st.viewOn : null) }}
+              >
+                {v === 'list' ? <ListIcon /> : <GridIcon />}
+              </button>
+            ))}
+          </div>
+        )}
         {data.en && (
           <div role="group" aria-label={t.langSwitch} style={st.langBar}>
             {(['pl', 'en'] as const).map((l) => (
@@ -152,45 +197,79 @@ export function MenuCard({ menu: data, preview = false, initialLang = 'pl', scor
         </nav>
       )}
 
-      <div ref={body} style={expanded ? undefined : st.clipped}>
+      <div ref={body}>
         {menu.sections.map((sec) => {
           const photos = sec.items.filter((it) => it.image_url && !broken.has(it.id));
           const rows = sec.items.filter((it) => !photos.includes(it));
           // „wege” przy każdej kawie to szum — gdy cała sekcja jest wege, mówimy to raz, w nagłówku.
           const allVege = sec.items.length > 1 && sec.items.every((it) => it.is_vege);
+          const visible = sec.items.filter(isShown);
+          const visPhotos = photos.filter(isShown);
+          // Nieparzysty ostatni kafel na całą szerokość (zdjęcie w lewej kolumnie, opis w prawej) — bez pustej połówki rzędu.
+          const wideId = visPhotos.length % 2 ? visPhotos[visPhotos.length - 1].id : null;
+          const open = (it: Item) => setViewer({ section: sec.name, items: photos, index: photos.indexOf(it) });
           return (
-            <section key={sec.id} id={`menu-${sec.id}`} style={{ paddingTop: 24, scrollMarginTop: top + CHIPS_H + 8 }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 12 }}>
+            <section key={sec.id} id={`menu-${sec.id}`} style={{ display: visible.length ? 'block' : 'none', paddingTop: 20, scrollMarginTop: top + CHIPS_H + 8 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: effView === 'list' ? 2 : 12 }}>
                 <h3 style={st.sectionName}>{sec.name}</h3>
                 <span style={{ fontSize: 13, color: INK2, flexShrink: 0 }}>
                   {count(sec.items.length, lang)}{allVege ? ` · ${t.vege}` : ''}
                 </span>
               </div>
 
-              {photos.length > 0 && (
+              {effView === 'list' && sec.items.map((it) => {
+                const photo = !!it.image_url && !broken.has(it.id);
+                return (
+                  <div key={it.id} style={{ ...st.listRow, display: isShown(it) ? 'flex' : 'none', borderTop: it.id === visible[0]?.id ? undefined : `1px solid ${HAIR}` }}>
+                    <div style={{ flexGrow: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+                        <span style={st.rowName}>{it.name}</span>
+                        <Score value={scores[it.id]} style={{ marginBottom: 2 }} />
+                      </div>
+                      {it.description && <p style={st.rowDesc}>{it.description}</p>}
+                      {!!it.allergens?.length && <p style={st.rowDesc}>{t.allergens}: {allergenText(it.allergens, lang)}</p>}
+                      <Tags item={it} lang={lang} hideVege={allVege} />
+                      <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {Number(it.price) > 0 && <span style={st.listPrice}>{menuPrice(it.price)}</span>}
+                        <AddButton dish={it} style={{ marginLeft: 'auto' }} />
+                      </div>
+                    </div>
+                    {photo && (
+                      <button type="button" onClick={() => open(it)} aria-label={`${it.name} — ${t.showPhoto}`} style={st.thumbBtn}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={it.image_url!} alt="" loading="lazy" onError={() => setBroken((prev) => new Set(prev).add(it.id))} style={st.cover} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+
+              {effView === 'grid' && photos.length > 0 && (
                 <div style={st.grid}>
-                  {photos.map((it, i) => (
-                    <div key={it.id} style={{ position: 'relative', minWidth: 0, display: 'flex' }}>
-                    <button type="button" onClick={() => setViewer({ section: sec.name, items: photos, index: i })} aria-label={`${it.name} — ${t.showPhoto}`} style={{ ...st.tile, flexGrow: 1 }}>
+                  {photos.map((it) => (
+                    <div key={it.id} style={{ position: 'relative', minWidth: 0, display: isShown(it) ? 'flex' : 'none', gridColumn: it.id === wideId ? '1 / -1' : undefined }}>
+                    <button type="button" onClick={() => open(it)} aria-label={`${it.name} — ${t.showPhoto}`} style={{ ...(it.id === wideId ? st.tileWide : st.tile), flexGrow: 1 }}>
                       <span style={st.tilePhoto}>
                         {/* Leniwe ładowanie: obrazek startuje po hydracji, więc onError zdąży się podpiąć. */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={it.image_url!} alt="" loading="lazy" onError={() => setBroken((prev) => new Set(prev).add(it.id))} style={st.cover} />
                         <Score value={scores[it.id]} style={{ position: 'absolute', left: 8, top: 8 }} />
                       </span>
-                      <span style={st.tileName}>{it.name}</span>
-                      {it.description && <span style={st.tileDesc}>{it.description}</span>}
-                      {Number(it.price) > 0 && <span style={st.tilePrice}>{menuPrice(it.price)}</span>}
+                      <span style={st.tileText}>
+                        <span style={{ ...st.tileName, marginTop: it.id === wideId ? 0 : 10 }}>{it.name}</span>
+                        {it.description && <span style={st.tileDesc}>{it.description}</span>}
+                        {Number(it.price) > 0 && <span style={st.tilePrice}>{menuPrice(it.price)}</span>}
+                      </span>
                     </button>
-                    {/* Zamawianie na odbiór (Order.tsx) — tylko w OrderProvider, poza nim nic. */}
-                    <AddButton dish={it} style={{ position: 'absolute', right: 8, top: 8 }} />
+                    {/* Zamawianie na odbiór (Order.tsx) — tylko w OrderProvider, poza nim nic. Na szerokim kaflu w rogu zdjęcia (lewa kolumna). */}
+                    <AddButton dish={it} style={{ position: 'absolute', top: 8, right: it.id === wideId ? 'calc(50% + 14px)' : 8 }} />
                     </div>
                   ))}
                 </div>
               )}
 
-              {rows.map((it) => (
-                <div key={it.id} style={{ padding: '10px 0', display: 'flex', alignItems: 'center', gap: 12 }}>
+              {effView === 'grid' && rows.map((it) => (
+                <div key={it.id} style={{ padding: '10px 0', display: isShown(it) ? 'flex' : 'none', alignItems: 'center', gap: 12 }}>
                 <div style={{ flexGrow: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
                     <span style={st.rowName}>{it.name}</span>
@@ -212,7 +291,6 @@ export function MenuCard({ menu: data, preview = false, initialLang = 'pl', scor
             </section>
           );
         })}
-        {!expanded && <div aria-hidden="true" style={st.fade} />}
       </div>
 
       {!expanded && (
@@ -367,6 +445,23 @@ function ExpandIcon({ size }: { size: number }) {
   );
 }
 
+function ListIcon() {
+  return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+      <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />
+    </svg>
+  );
+}
+
+function GridIcon() {
+  return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+      <rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" />
+      <rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" />
+    </svg>
+  );
+}
+
 function CloseIcon() {
   return (
     <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
@@ -392,12 +487,27 @@ const st: Record<string, CSSProperties> = {
   langBar: { flexShrink: 0, display: 'flex', gap: 2, padding: 4, borderRadius: 999, background: INK },
   langChip: { minHeight: 34, padding: '0 12px', borderRadius: 999, border: 0, background: 'transparent', color: 'rgba(255,255,255,0.8)', fontFamily: MANROPE, fontWeight: 600, fontSize: 13, cursor: 'pointer' },
   langOn: { background: 'rgba(255,255,255,0.18)', color: '#fff', fontWeight: 700 },
+  // Lista | Kafle — jasna pigułka, żeby nie zlewała się z zielonym przełącznikiem języka obok.
+  viewBar: { flexShrink: 0, display: 'flex', gap: 2, padding: 3, borderRadius: 999, background: CARD },
+  viewBtn: { width: 44, height: 36, padding: 0, border: 0, borderRadius: 999, background: 'transparent', color: INK, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' },
+  viewOn: { background: INK, color: '#fff' },
 
-  sectionName: { margin: 0, flexGrow: 1, minWidth: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 22, lineHeight: '28px', letterSpacing: -0.3 },
+  // Nagłówek jak inne sekcje strony („Opinie w Spoot”), nazwy kategorii mniejsze niż nazwa lokalu.
+  title: { margin: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 18, lineHeight: '24px' },
+  sectionName: { margin: 0, flexGrow: 1, minWidth: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 16, lineHeight: '22px' },
 
-  grid: { display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 16, rowGap: 20, marginBottom: 8 },
+  listRow: { alignItems: 'flex-start', gap: 12, padding: '14px 0' },
+  listPrice: { fontFamily: MANROPE, fontWeight: 700, fontSize: 15, lineHeight: '20px', whiteSpace: 'nowrap' },
+  thumbBtn: { position: 'relative', flexShrink: 0, width: 88, height: 88, padding: 0, border: 0, borderRadius: 12, overflow: 'hidden', background: CARD, cursor: 'pointer' },
+
+  grid: { display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 12, rowGap: 20, marginBottom: 8 },
   tile: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', minWidth: 0, padding: 0, border: 0, background: 'none', color: INK, textAlign: 'left', cursor: 'pointer', font: 'inherit' },
-  tilePhoto: { position: 'relative', display: 'block', aspectRatio: '1 / 1', borderRadius: 16, overflow: 'hidden', background: CARD },
+  tileWide: {
+    display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 12, alignItems: 'center', minWidth: 0,
+    padding: 0, border: 0, background: 'none', color: INK, textAlign: 'left', cursor: 'pointer', font: 'inherit',
+  },
+  tilePhoto: { position: 'relative', display: 'block', aspectRatio: '4 / 3', borderRadius: 16, overflow: 'hidden', background: CARD },
+  tileText: { display: 'flex', flexDirection: 'column', minWidth: 0 },
   cover: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
   tileName: {
     marginTop: 10, fontFamily: MANROPE, fontWeight: 600, fontSize: 15, lineHeight: '20px',
@@ -414,10 +524,8 @@ const st: Record<string, CSSProperties> = {
   rowDesc: { margin: '2px 0 0', fontSize: 13, lineHeight: '18px', color: INK2 },
   tag: { padding: '1px 8px', borderRadius: 999, fontFamily: MANROPE, fontWeight: 700, fontSize: 11, lineHeight: '16px' },
 
-  clipped: { position: 'relative', maxHeight: 640, overflow: 'hidden' },
-  fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 120, background: `linear-gradient(rgba(253,245,236,0), ${CREAM})` },
   more: {
-    width: '100%', height: 48, marginTop: 4, borderRadius: 16, border: `1px solid ${HAIR}`, background: 'none', color: GREEN,
+    width: '100%', height: 48, marginTop: 12, borderRadius: 16, border: `1px solid ${HAIR}`, background: 'none', color: GREEN,
     fontFamily: MANROPE, fontWeight: 700, fontSize: 15, cursor: 'pointer',
   },
   footLink: { alignSelf: 'flex-start', display: 'flex', alignItems: 'center', gap: 6, padding: '8px 0', fontFamily: MANROPE, fontWeight: 700, fontSize: 13, color: GREEN, textDecoration: 'underline', textUnderlineOffset: 4 },
