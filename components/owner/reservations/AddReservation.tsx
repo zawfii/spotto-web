@@ -74,7 +74,7 @@ export default function AddReservation({ date, initial, rooms, tables, durations
       ref={(d) => { if (d && !d.open) d.showModal(); }}
       onClose={onClose}
       aria-labelledby="add-res-title"
-      className="max-h-[calc(100dvh-24px)] w-[min(560px,calc(100vw-24px))] overflow-y-auto rounded-3xl bg-spoot-surface p-6 text-spoot-ink backdrop:bg-spoot-ink/50 sm:p-7"
+      className="m-auto max-h-[calc(100dvh-24px)] w-[min(560px,calc(100vw-24px))] overflow-y-auto rounded-3xl bg-spoot-surface p-6 text-spoot-ink backdrop:bg-spoot-ink/50 sm:p-7"
     >
       <form onSubmit={submit} className="flex flex-col gap-[18px]">
         <header className="flex items-center justify-between gap-3">
@@ -129,7 +129,7 @@ export default function AddReservation({ date, initial, rooms, tables, durations
               })}
             </select>
           </label>
-          {party >= 1 && <span className="text-sm">{until ? `Stolik jest wolny do ${warsawTime(until)}, więc wizyta do tej godziny.` : `Dla ${peopleGen(party)} wizyta trwa ${durLabel(durationFor(durations, party))}.`}</span>}
+          {party >= 1 && <span className="text-sm">{until ? `Stolik jest wolny do ${warsawTime(until)}, więc wizyta do tej godziny.` : `Dla ${peopleGen(party)} wizyta trwa ${durLabel(durationFor(durations, party))}`}</span>}
           <span className="text-[13px] leading-[18px] text-spoot-ink2">
             Zajęty stolik też da się wybrać. Panel wtedy ostrzeże, że dwie rezerwacje się nakładają, i poprosi o potwierdzenie.
           </span>

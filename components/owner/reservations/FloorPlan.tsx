@@ -10,10 +10,11 @@ import { CELL, MIN_H, MIN_W, chairs, hm, planSize, tableSize, type Fit, type Tab
 import { autoPlace } from './sala';
 import { plural, seatsPl } from './day';
 
+// border-solid: globalny reset `button { border: none }` (app/globals.css) zeruje styl ramki przycisku.
 const LOOK: Record<TableKind, string> = {
-  free: 'border-2 border-spoot-green bg-spoot-input text-spoot-ink',
-  busy: 'border-2 border-spoot-green bg-spoot-green text-white',
-  soon: 'border-2 border-spoot-orange bg-spoot-tint text-spoot-ink',
+  free: 'border-2 border-solid border-spoot-green bg-spoot-input text-spoot-ink',
+  busy: 'border-2 border-solid border-spoot-green bg-spoot-green text-white',
+  soon: 'border-2 border-solid border-spoot-orange bg-spoot-tint text-spoot-ink',
   late: 'border-2 border-dashed border-spoot-danger bg-spoot-tint text-spoot-ink',
 };
 const say = (s: TableState) =>

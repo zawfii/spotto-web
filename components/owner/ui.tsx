@@ -46,7 +46,7 @@ export function StatCard({ label, value, hint, up }: { label: string; value: Rea
 
 const BTN_VARIANT = {
   primary: 'bg-spoot-ink text-white hover:bg-spoot-green',
-  outline: 'border border-spoot-ink text-spoot-ink hover:bg-spoot-chip/50',
+  outline: 'border border-solid border-spoot-ink text-spoot-ink hover:bg-spoot-chip/50',
   ghost: 'text-spoot-ink hover:bg-spoot-chip/70',
   danger: 'text-spoot-danger hover:bg-spoot-danger/10',
 };

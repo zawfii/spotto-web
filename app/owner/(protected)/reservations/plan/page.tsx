@@ -413,7 +413,7 @@ export default function ReservationPlanPage() {
                     return (
                       <button key={t.id} type="button" aria-pressed={on} aria-label={`${t.name}, ${seatsPl(t.seats)}`}
                         onPointerDown={(e) => down(e, s, r)} onFocus={() => setSel(s)} onClick={() => setSel(s)}
-                        className={`absolute flex cursor-move touch-none flex-col items-center justify-center border-2 border-spoot-green text-spoot-ink ${t.shape === 'round' ? 'rounded-full' : 'rounded-xl'} ${on ? `bg-spoot-tint ${selCls}` : 'bg-spoot-input'}`}
+                        className={`absolute flex cursor-move touch-none flex-col items-center justify-center border-2 border-solid border-spoot-green text-spoot-ink ${t.shape === 'round' ? 'rounded-full' : 'rounded-xl'} ${on ? `bg-spoot-tint ${selCls}` : 'bg-spoot-input'}`}
                         style={{ left: r.x * CELL, top: r.y * CELL, width: r.w * CELL, height: r.h * CELL }}>
                         <span className="font-display text-[15px] font-extrabold leading-[18px]">{t.name}</span>
                         <span className="text-xs font-semibold leading-[15px]">{t.seats} os.</span>
@@ -422,7 +422,7 @@ export default function ReservationPlanPage() {
                   })}
                   {sel?.kind === 'd' && selD && (
                     <span aria-hidden="true" onPointerDown={(e) => down(e, sel, selD, true)}
-                      className="absolute h-5 w-5 cursor-nwse-resize touch-none rounded-full border-2 border-white bg-spoot-ink before:absolute before:-inset-3"
+                      className="absolute h-5 w-5 cursor-nwse-resize touch-none rounded-full border-2 border-solid border-white bg-spoot-ink before:absolute before:-inset-3"
                       style={{ left: (selD.x + selD.w) * CELL - 10, top: (selD.y + selD.h) * CELL - 10 }} />
                   )}
                 </div>
@@ -471,7 +471,7 @@ export default function ReservationPlanPage() {
                       </div>
                       {selT.shape === 'rect' && (
                         <button type="button" onClick={() => patchT(selT.id, { rot: selT.rot ? 0 : 1 })}
-                          className="inline-flex h-11 items-center gap-2 rounded-xl border-[1.5px] border-spoot-ink px-3.5 font-display text-sm font-bold">
+                          className="inline-flex h-11 items-center gap-2 rounded-xl border-[1.5px] border-solid border-spoot-ink px-3.5 font-display text-sm font-bold">
                           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5" /></svg>
                           Obróć
                         </button>
@@ -481,7 +481,7 @@ export default function ReservationPlanPage() {
                   <Toggle on={selT.online} onClick={() => patchT(selT.id, { online: !selT.online })}
                     title="Rezerwacje online" sub="Wyłącz, jeśli stolik jest tylko dla gości z ulicy." />
                   <button type="button" onClick={() => removeTable(selT)}
-                    className="h-11 self-start rounded-xl border-[1.5px] border-spoot-danger px-4 font-display text-sm font-bold text-spoot-danger">
+                    className="h-11 self-start rounded-xl border-[1.5px] border-solid border-spoot-danger px-4 font-display text-sm font-bold text-spoot-danger">
                     Usuń stolik
                   </button>
                 </>
@@ -495,7 +495,7 @@ export default function ReservationPlanPage() {
                   <Toggle on={!!selD.dashed} onClick={() => patchD(sel.i, { dashed: !selD.dashed || undefined })} title="Przerywana ramka" />
                   <span className="text-[13px] leading-[18px] text-spoot-ink2">Przeciągnij, żeby przesunąć. Rozciągasz za róg albo strzałkami z Shift.</span>
                   <button type="button" onClick={() => removeDecor(sel.i)}
-                    className="h-11 self-start rounded-xl border-[1.5px] border-spoot-danger px-4 font-display text-sm font-bold text-spoot-danger">
+                    className="h-11 self-start rounded-xl border-[1.5px] border-solid border-spoot-danger px-4 font-display text-sm font-bold text-spoot-danger">
                     Usuń
                   </button>
                 </>
