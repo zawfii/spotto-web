@@ -11,6 +11,7 @@ import { shortCode } from '@/lib/wallet-card';
 import LoyaltyCardFace from '@/components/owner/LoyaltyCardFace';
 import { Wordmark } from '@/components/SpootLogo';
 import CardClient from './CardClient';
+import StampStrip from './StampStrip';
 
 // Osobista karta stałego gościa bez konta. Adres zawiera tajny klucz karty (guest_secret), więc strona
 // jest tylko dla gościa: kod QR pokazuje publiczne id (SPK:<id>), którym obsługa nabija pieczątkę.
@@ -95,6 +96,7 @@ export default async function GuestCardPage({ params }: Props) {
           design={card.design}
           placeImageUrl={card.place_image_url}
         />
+        <StampStrip count={card.stamp_count} tiers={tiers} design={card.design} placeImageUrl={card.place_image_url} />
 
         {card.active && (
           <section aria-label="Kod karty" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>

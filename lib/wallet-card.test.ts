@@ -1,6 +1,6 @@
 // Uruchom: node lib/wallet-card.test.ts
 import assert from 'node:assert/strict';
-import { cardStorageKey, guestCardName, parseCardCode, shortCode, storedCardId, withGuestCards } from './wallet-card.ts';
+import { cardStorageKey, guestCardName, labelColor, parseCardCode, shortCode, stampLayout, storedCardId, withGuestCards } from './wallet-card.ts';
 
 const uuid = '3f2a9c1b-0000-4000-8000-000000000000';
 const place = '391d11f1-5945-4c70-a0c2-9ea26452f610';
@@ -39,5 +39,30 @@ assert.deepEqual(
   ],
 );
 assert.deepEqual(withGuestCards([ania], []), [ania]);
+
+// Pieczątki (jak w guest-pass): kółka w pasku 375×144 z marginesem, bez nakładania, rozsądne rzędy.
+const rows = (max: number) => {
+  const count = new Map<number, number>();
+  for (const c of stampLayout(max)) count.set(c.y, (count.get(c.y) ?? 0) + 1);
+  return [...count.values()];
+};
+assert.deepEqual(rows(3), [3]);
+assert.deepEqual(rows(5), [5]);
+assert.deepEqual(rows(10), [5, 5]);
+assert.deepEqual(rows(12), [6, 6]);
+assert.deepEqual(rows(20), [7, 7, 6]);
+assert.equal(stampLayout(10)[0].r, 23);
+for (const max of [1, 3, 5, 10, 12, 20, 50]) {
+  const slots = stampLayout(max);
+  assert.equal(slots.length, max);
+  for (const { x, y, r } of slots) assert.ok(x - r >= 16 && x + r <= 359 && y - r >= 12 && y + r <= 132, `${max}: (${x}, ${y})`);
+  for (const a of slots) for (const b of slots) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 2 * a.r + 4, `${max}: kółka się stykają`);
+}
+
+// Kolor kółek jak etykiety karty: akcent przy kontraście ≥ 3:1, inaczej kolor tekstu.
+assert.equal(labelColor({ bg: '#ff751f', accent: '#164938', ink: '#03271a' }), '#164938'); // pomarańcz
+assert.equal(labelColor({ bg: '#fbd3c7', accent: '#f4a896', ink: '#03271a' }), '#03271a'); // róż
+assert.equal(labelColor({ bg: '#f0e0ca', accent: '#ff751f', ink: '#03271a' }), '#03271a'); // brzoskwinia
+assert.equal(labelColor({ bg: '#2b3a67', accent: '#f2c94c', ink: '#ffffff' }), '#f2c94c'); // granat
 
 console.log('wallet-card: ok');
