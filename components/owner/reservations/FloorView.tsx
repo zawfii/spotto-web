@@ -78,7 +78,8 @@ export default function FloorView({
   const [roomId, setRoomId] = useState<string | null>(null);
   const [tableId, setTableId] = useState<string | null>(null);
   // Dolny arkusz na telefonie.
-  const [sheet, setSheet] = useState<'call' | 'table' | null>('call');
+  // Na start zamknięty: na telefonie nad planem zostaje tylko przycisk „Ktoś dzwoni?”.
+  const [sheet, setSheet] = useState<'call' | 'table' | null>(null);
 
   const { rooms, tables } = onFloor(allRooms, allTables, rows);
   const room = rooms.find((r) => r.id === roomId) ?? rooms[0];
@@ -235,7 +236,7 @@ export default function FloorView({
               {call && (
                 <>
                   <p className="text-[15px] font-bold">
-                    {peoplePl(party)} · {live && from === t ? 'teraz' : `o ${hm(from)}`} do {hm(call.end)} ({durLabel(durMin)})
+                    {peoplePl(party)} · {live && from === t ? 'teraz' : `o ${hm(from)}`} do {hm(call.end)} ({call.end < from + durMin ? 'do zamknięcia' : durLabel(durMin)})
                   </p>
                   {call.fits.map(({ table: tb, fit }) => (
                     <div key={tb.id} className="flex min-h-14 items-center gap-2.5 rounded-xl bg-[#e3efe8] py-2 pl-3 pr-2">
