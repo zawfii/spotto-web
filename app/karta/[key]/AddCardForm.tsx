@@ -57,9 +57,11 @@ export default function AddCardForm({ placeId, placeName }: Props) {
 
   if (!ready) return <div style={{ minHeight: 140 }} />;
 
+  // ponytail: zwykły przycisk zamiast oficjalnej plakietki Apple — wróci <img src="/wallet/dodaj-do-apple-wallet.svg">, gdy plik z licencji Apple trafi do public/wallet.
   const badge = (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src="/wallet/dodaj-do-apple-wallet.svg" alt="Dodaj do Apple Wallet" style={{ height: 44, width: 'auto' }} />
+    <span style={{ display: 'inline-flex', alignItems: 'center', minHeight: 48, padding: '0 24px', borderRadius: 999, background: GREEN, color: '#fff', fontFamily: MANROPE, fontWeight: 700, fontSize: 15 }}>
+      {busy ? 'Przygotowuję kartę…' : 'Dodaj do Apple Wallet'}
+    </span>
   );
   const cardLink = secret && (
     <Link href={`/k/${secret}`} style={{ padding: '12px 0', fontFamily: MANROPE, fontWeight: 700, fontSize: 14, color: GREEN, textDecoration: 'underline' }}>

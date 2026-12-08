@@ -49,8 +49,10 @@ export default function CardClient({ placeId, placeName, secret, consent }: Prop
     <div className="flex flex-col gap-4">
       {ios && (
         <a href={walletPassUrl(secret)} className="self-center">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/wallet/dodaj-do-apple-wallet.svg" alt="Dodaj do Apple Wallet" style={{ height: 44, width: 'auto' }} />
+          {/* ponytail: tekst zamiast oficjalnej plakietki Apple, dopóki nie ma public/wallet/dodaj-do-apple-wallet.svg */}
+          <span className="inline-flex min-h-12 items-center rounded-full px-6 font-display text-[15px] font-bold text-white" style={{ background: '#164938' }}>
+            Dodaj do Apple Wallet
+          </span>
         </a>
       )}
 
