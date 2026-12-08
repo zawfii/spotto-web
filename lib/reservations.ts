@@ -23,8 +23,16 @@ export type ReservationSettings = {
   max_days_ahead: number;
   durations: Rule[];
 };
-export type Room = { id: string; place_id: string; name: string; active: boolean; position: number };
-export type Table = { id: string; place_id: string; room_id: string; name: string; seats: number; online: boolean; archived: boolean; position: number };
+/** `decor`: elementy sali na planie (bar, wejście, okna) w kratkach — zob. components/owner/reservations/floor.ts. */
+export type Room = {
+  id: string; place_id: string; name: string; active: boolean; position: number;
+  decor: { label: string; x: number; y: number; w: number; h: number; dashed?: boolean }[];
+};
+/** `pos_x`/`pos_y` w kratkach planu (null = jeszcze bez miejsca), `rot` = 1 → długi stolik obrócony. */
+export type Table = {
+  id: string; place_id: string; room_id: string; name: string; seats: number; online: boolean; archived: boolean; position: number;
+  shape: 'round' | 'square' | 'rect'; pos_x: number | null; pos_y: number | null; rot: number;
+};
 /** Wiersz rezerwacji, jak go czyta panel (RLS: tylko właściciel lokalu). */
 export type ReservationRow = {
   id: string;

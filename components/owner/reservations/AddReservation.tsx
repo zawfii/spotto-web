@@ -18,8 +18,12 @@ function nextQuarter() {
   return `${pad(Math.floor(q / 60))}:${pad(q % 60)}`;
 }
 
+/** Wypełnienie z widoku „Sala” (godzina „HH:MM”). */
+export type AddInitial = { time?: string; party?: number; tableId?: string; source?: 'phone' | 'walkin' };
+
 type Props = {
   date: string;
+  initial?: AddInitial;
   rooms: Room[];
   /** Stoliki bez usuniętych. */
   tables: Table[];
@@ -29,12 +33,12 @@ type Props = {
   onClose: () => void;
 };
 
-export default function AddReservation({ date, rooms, tables, durations, onSubmit, onClose }: Props) {
-  const [source, setSource] = useState<'phone' | 'walkin'>('phone');
+export default function AddReservation({ date, initial, rooms, tables, durations, onSubmit, onClose }: Props) {
+  const [source, setSource] = useState<'phone' | 'walkin'>(initial?.source ?? 'phone');
   const [day, setDay] = useState(date);
-  const [time, setTime] = useState(nextQuarter);
-  const [party, setParty] = useState(2);
-  const [tableId, setTableId] = useState('');
+  const [time, setTime] = useState(initial?.time ?? nextQuarter);
+  const [party, setParty] = useState(initial?.party ?? 2);
+  const [tableId, setTableId] = useState(initial?.tableId ?? '');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');

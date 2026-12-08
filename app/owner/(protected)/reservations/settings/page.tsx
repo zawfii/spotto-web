@@ -11,6 +11,7 @@ import { Btn, Loading, NavIcon, NAV_ICONS, checkCls } from '@/components/owner/u
 import MenuQr from '@/components/owner/MenuQr';
 import { DEFAULT_RULES, bookingPath, type ReservationSettings } from '@/lib/reservations';
 import { durLabel, peopleGen } from '@/components/owner/reservations/day';
+import { defaultShape } from '@/components/owner/reservations/floor';
 
 type DraftTable = { id: string; name: string; seats: number; online: boolean };
 type DraftRoom = { id: string; name: string; active: boolean; tables: DraftTable[] };
@@ -175,7 +176,9 @@ export default function ReservationSettingsPage() {
       for (const [i, room] of next.entries()) {
         room.id = await write('reservation_rooms', room.id, { name: room.name, active: room.active, position: i });
         for (const [j, t] of room.tables.entries()) {
-          t.id = await write('reservation_tables', t.id, { room_id: room.id, name: t.name, seats: t.seats, online: t.online, position: j });
+          // Nowy stolik dostaje kształt z liczby miejsc (potem zmienia się go w „Ułóż salę”).
+          const shape = t.id.startsWith(NEW) ? { shape: defaultShape(t.seats) } : null;
+          t.id = await write('reservation_tables', t.id, { room_id: room.id, name: t.name, seats: t.seats, online: t.online, position: j, ...shape });
         }
       }
     } catch {
@@ -243,7 +246,13 @@ export default function ReservationSettingsPage() {
 
       <div className="flex flex-wrap items-start gap-6">
         <div className="flex min-w-0 flex-[3_1_520px] flex-col gap-4">
-          <h2 className="font-display text-[11px] font-bold tracking-[1.2px]">SALE I STOLIKI</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-[11px] font-bold tracking-[1.2px]">SALE I STOLIKI</h2>
+            <Link href={`${back}/plan`} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-spoot-card px-3.5 font-display text-[13px] font-bold">
+              <NavIcon><rect x="3.5" y="3.5" width="17" height="17" rx="2" /><path d="M3.5 12h6M14 3.5v6M14 20.5v-5" /></NavIcon>
+              Ułóż salę
+            </Link>
+          </div>
           {rooms.map((room) => (
             <section key={room.id} aria-label={`Sala ${room.name}`} className={`flex flex-col gap-2.5 rounded-2xl bg-spoot-card px-5 py-4 ${room.active ? '' : 'opacity-70'}`}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
