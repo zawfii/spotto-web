@@ -328,8 +328,9 @@ function Checkout({ ordering, place, lines, total, setQty, onClose, onPlaced }: 
       setSaved(null);
     }
     if (r.data.code === 'pickup') {
-      const fresh = pickupSlots(ordering.hours, ordering.prepMin);
-      setPickup(fresh[0] ?? '');
+      // Lista z serwera (jego zegar): najbliższa godzina nie wcześniej niż wybrana; brak godzin = już tylko „jak najszybciej”.
+      const fresh = Array.isArray(r.data.slots) ? (r.data.slots as string[]) : [];
+      setPickup(fresh.find((s) => s >= pickup) ?? fresh[0] ?? '');
       if (!fresh.length) setLater(false);
     }
     setError({ text: r.error, token: typeof r.data.token === 'string' ? r.data.token : undefined });
@@ -389,7 +390,11 @@ function Checkout({ ordering, place, lines, total, setQty, onClose, onPlaced }: 
                   [true, 'Na godzinę', 'Dziś, o wybranej godzinie'],
                 ] as const).map(([value, title, sub]) => (
                   <button key={title} type="button" role="radio" aria-checked={later === value}
-                    onClick={() => { setLater(value); if (value && !pickup) setPickup(slots[0] ?? ''); }} style={st.optRow}>
+                    onClick={() => {
+                      setLater(value);
+                      const now = pickupSlots(ordering.hours, ordering.prepMin); // świeża lista, nie z ostatniego renderu
+                      if (value && !now.includes(pickup)) setPickup(now[0] ?? '');
+                    }} style={st.optRow}>
                     <span aria-hidden="true" style={{ ...st.mark(true), ...(later === value ? { border: `7px solid ${INK}` } : null) }} />
                     <span style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', padding: '8px 0' }}>
                       <span style={{ fontSize: 15 }}>{title}</span>

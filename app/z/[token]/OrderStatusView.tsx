@@ -93,7 +93,7 @@ export function OrderStatusView({ token }: { token: string }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         <span style={st.eyebrow}>ZAMÓWIENIE · {place.toUpperCase()}</span>
         <span style={{ fontSize: 13, color: INK2 }}>
-          Złożone o {warsawTime(order.created_at)} · {order.pickup_at ? `odbiór o ${warsawTime(order.pickup_at)}` : 'odbiór osobisty'}
+          Złożone o {warsawTime(order.created_at)} · {order.pickup_at ? `odbiór o ${warsawTime(order.ready_at ?? order.pickup_at)}` : 'odbiór osobisty'}
         </span>
       </div>
 

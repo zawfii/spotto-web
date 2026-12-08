@@ -297,7 +297,9 @@ export default function OrdersPage() {
               <Items o={o} compact />
               <div className="mt-1 flex flex-wrap gap-2">
                 <Btn disabled={busy === o.id} onClick={() => act(o.id, 'picked_up')}>Odebrane</Btn>
-                <Btn variant="outline" disabled={busy === o.id} onClick={() => { if (window.confirm('Oznaczyć jako nieodebrane? Po dwóch takich zamówieniach numer gościa nie może zamawiać.')) act(o.id, 'no_show'); }}>Nie odebrano</Btn>
+                {(!o.ready_at || Date.parse(o.ready_at) <= now) && (
+                  <Btn variant="outline" disabled={busy === o.id} onClick={() => { if (window.confirm('Oznaczyć jako nieodebrane? Po dwóch takich zamówieniach numer gościa nie może zamawiać.')) act(o.id, 'no_show'); }}>Nie odebrano</Btn>
+                )}
                 <ReasonPicker open={reasonFor?.id === o.id} label="Anuluj…" busy={busy === o.id} ghost
                   onOpen={() => setReasonFor({ id: o.id, op: 'cancel' })} onClose={() => setReasonFor(null)}
                   onPick={(reason) => act(o.id, 'cancel', { reason })} />
