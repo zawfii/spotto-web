@@ -11,6 +11,8 @@ export type Ordering = {
   /** Poza godzinami (albo za blisko zamknięcia): tekst „od kiedy” do baneru, np. „Zamówisz jutro od 9:30.” */
   closed: { title: string; text: string } | null;
   prepMin: number;
+  /** Godziny otwarcia (te, które liczą się do zamawiania) — do listy godzin odbioru w koszyku. */
+  hours: Record<string, DayHours> | null;
   /** Dania, które da się zamówić: cena i id przypiętych grup wyborów (w kolejności). */
   items: Record<string, { price: number; groups: string[] }>;
   groups: Record<string, OrderGroup>;
@@ -81,6 +83,40 @@ export function canOrderNow(hours: Record<string, DayHours> | null | undefined, 
     if (close <= toMin(prev.open) && minutes + prepMin <= close) return true;
   }
   return false;
+}
+
+/**
+ * Dzisiejsze godziny odbioru co 15 min (ISO, rosnąco): od teraz + prepMin + leadMin (w górę do kwadransa)
+ * do 15 min przed zamknięciem. [] = zamknięte albo zaraz zamykają. Serwer sprawdza tę samą listę z leadMin 0.
+ * Kopia z funkcji orders (repo Spoot: supabase/functions/orders/logic.ts) — zmieniaj w obu miejscach.
+ */
+export function pickupSlots(hours: Record<string, DayHours> | null | undefined, prepMin: number, now = new Date(), leadMin = 15): string[] {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  const day = DAY_KEYS[get('weekday')];
+  const minutes = Number(get('hour')) * 60 + Number(get('minute'));
+  let close: number | null = null;
+  if (!hours || typeof hours !== 'object') close = 1440;
+  else {
+    const today = hours[day];
+    if (today && !today.closed && today.open && today.close) {
+      const open = toMin(today.open);
+      let c = toMin(today.close);
+      if (c <= open) c += 1440;
+      if (minutes >= open && minutes < c) close = c;
+    }
+    const prev = hours[PREV_DAY[day]];
+    if (close === null && prev && !prev.closed && prev.open && prev.close) {
+      const c = toMin(prev.close);
+      if (c <= toMin(prev.open) && minutes < c) close = c;
+    }
+  }
+  if (close === null) return [];
+  // ponytail: minuty dodawane do „teraz” — przy zmianie czasu (2 noce w roku) godziny po 3:00 przesuną się o godzinę.
+  const base = Math.floor(now.getTime() / 60_000) * 60_000 - minutes * 60_000;
+  const out: string[] = [];
+  for (let m = Math.ceil((minutes + prepMin + leadMin) / 15) * 15; m <= close - 15; m += 15) out.push(new Date(base + m * 60_000).toISOString());
+  return out;
 }
 
 // Kopia z funkcji orders (repo Spoot: supabase/functions/orders/logic.ts) — zmieniaj w obu miejscach.

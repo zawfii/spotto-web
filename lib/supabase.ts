@@ -256,6 +256,7 @@ export async function getOrdering(placeId: string): Promise<Ordering | null> {
     // Poza godzinami baner mówi „zamknięte” (nawet gdy zamówienia są też wstrzymane).
     closed: canOrderNow(hours, v.orders_prep_min) ? null : closedNotice(hours),
     prepMin: v.orders_prep_min,
+    hours: hours ?? null,
     items: {},
     groups: {},
   };

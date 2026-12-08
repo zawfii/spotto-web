@@ -6,7 +6,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { callOrders, MAX_TOTAL, unitPrice, zl, type Ordering } from '@/lib/order';
+import { callOrders, MAX_TOTAL, pickupSlots, unitPrice, warsawTime, zl, type Ordering } from '@/lib/order';
 
 const GREEN = '#164938';
 const INK = '#03271a';
@@ -132,7 +132,7 @@ function Banner({ ordering }: { ordering: Ordering }) {
   const [title, text] = ordering.closed
     ? [ordering.closed.title, ordering.closed.text]
     : ordering.open
-      ? ['Zamów na odbiór', `Gotowe za ok. ${ordering.prepMin} min · płacisz w lokalu`]
+      ? ['Zamów na odbiór', `Gotowe za ok. ${ordering.prepMin} min albo na wybraną godzinę · płacisz w lokalu`]
       : ['Zamówienia chwilowo wstrzymane', 'Lokal teraz nie przyjmuje zamówień przez Spoot. Zajrzyj później.'];
   return (
     <section aria-label="Zamawianie" style={{ marginBottom: 16, padding: '14px 16px', borderRadius: 16, background: CARD, display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -265,7 +265,12 @@ function Checkout({ ordering, place, lines, total, setQty, onClose, onPlaced }: 
   const [codeSent, setCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; token?: string } | null>(null);
+  const [later, setLater] = useState(false);
+  const [pickup, setPickup] = useState('');
   useLockScroll();
+  // Liczone przy każdym renderze (godziny „uciekają”); wybraną zostawiamy na liście — serwer ma dla niej 15 min zapasu.
+  const slots = pickupSlots(ordering.hours, ordering.prepMin);
+  const pickupOptions = pickup && !slots.includes(pickup) ? [pickup, ...slots] : slots;
 
   useEffect(() => {
     setSaved(storage.get(PHONE_KEY));
@@ -309,6 +314,7 @@ function Checkout({ ordering, place, lines, total, setQty, onClose, onPlaced }: 
     const src = new URLSearchParams(window.location.search).get('src') === 'app' ? 'app' : 'web';
     const r = await callOrders<{ token: string }>({
       action: 'place', session: saved.session, place_id: ordering.placeId, name: name.trim(), note: note.trim(), lang: 'pl', source: src,
+      pickup_at: later ? pickup : null,
       items: lines.map((l) => ({ item_id: l.itemId, qty: l.qty, options: l.options })),
     });
     if (r.ok) {
@@ -321,11 +327,17 @@ function Checkout({ ordering, place, lines, total, setQty, onClose, onPlaced }: 
       storage.set(PHONE_KEY, null);
       setSaved(null);
     }
+    if (r.data.code === 'pickup') {
+      // Lista z serwera (jego zegar): najbliższa godzina nie wcześniej niż wybrana; brak godzin = już tylko „jak najszybciej”.
+      const fresh = Array.isArray(r.data.slots) ? (r.data.slots as string[]) : [];
+      setPickup(fresh.find((s) => s >= pickup) ?? fresh[0] ?? '');
+      if (!fresh.length) setLater(false);
+    }
     setError({ text: r.error, token: typeof r.data.token === 'string' ? r.data.token : undefined });
   }
 
   const overLimit = total > MAX_TOTAL;
-  const canOrder = !!saved && name.trim().length > 0 && !busy && !overLimit;
+  const canOrder = !!saved && name.trim().length > 0 && !busy && !overLimit && (!later || !!pickup);
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Twoje zamówienie" style={st.page}>
@@ -367,7 +379,40 @@ function Checkout({ ordering, place, lines, total, setQty, onClose, onPlaced }: 
         </label>
 
         <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <Info title="Odbiór osobisty, jak najszybciej" text={`Gotowe ok. ${ordering.prepMin} min po przyjęciu przez lokal. Godzinę podamy na stronie zamówienia i w SMS-ie.`} />
+          {slots.length === 0 && !later ? (
+            <Info title="Odbiór osobisty, jak najszybciej" text={`Gotowe ok. ${ordering.prepMin} min po przyjęciu przez lokal. Godzinę podamy na stronie zamówienia i w SMS-ie.`} />
+          ) : (
+            <fieldset style={{ margin: 0, padding: '4px 16px 12px', border: 0, borderRadius: 16, background: CARD }}>
+              <legend style={{ float: 'left', width: '100%', padding: '10px 0 2px', fontFamily: MANROPE, fontWeight: 700, fontSize: 15 }}>Odbiór osobisty</legend>
+              <div role="radiogroup" aria-label="Kiedy odbiór" style={{ clear: 'both', display: 'flex', flexDirection: 'column' }}>
+                {([
+                  [false, 'Jak najszybciej', `Gotowe ok. ${ordering.prepMin} min po przyjęciu przez lokal`],
+                  [true, 'Na godzinę', 'Dziś, o wybranej godzinie'],
+                ] as const).map(([value, title, sub]) => (
+                  <button key={title} type="button" role="radio" aria-checked={later === value}
+                    onClick={() => {
+                      setLater(value);
+                      const now = pickupSlots(ordering.hours, ordering.prepMin); // świeża lista, nie z ostatniego renderu
+                      if (value && !now.includes(pickup)) setPickup(now[0] ?? '');
+                    }} style={st.optRow}>
+                    <span aria-hidden="true" style={{ ...st.mark(true), ...(later === value ? { border: `7px solid ${INK}` } : null) }} />
+                    <span style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', padding: '8px 0' }}>
+                      <span style={{ fontSize: 15 }}>{title}</span>
+                      <span style={{ fontSize: 13, lineHeight: '18px', color: INK2 }}>{sub}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+              {later && (
+                <label style={{ ...st.label, marginTop: 12 }}>
+                  GODZINA ODBIORU
+                  <select value={pickup} onChange={(e) => setPickup(e.target.value)} style={st.input}>
+                    {pickupOptions.map((s) => <option key={s} value={s}>{warsawTime(s)}</option>)}
+                  </select>
+                </label>
+              )}
+            </fieldset>
+          )}
           <Info title="Płacisz w lokalu przy odbiorze" text="Bez przedpłaty. W Spoot nic nie płacisz." />
         </div>
 
