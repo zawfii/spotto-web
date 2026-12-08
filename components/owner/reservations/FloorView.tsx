@@ -9,7 +9,7 @@ import { Btn, NavIcon, NAV_ICONS } from '@/components/owner/ui';
 import { durationFor, peoplePl, type ReservationRow, type Room, type Rule, type Table, type VenueStatusTo } from '@/lib/reservations';
 import { callList, fitFor, hm, tableState, type FloorRes } from './floor';
 import { showTimes } from './sala';
-import { durLabel, plural, seatsPl } from './day';
+import { durLabel, plural, seatsPl, warsawMinutes } from './day';
 import FloorPlan from './FloorPlan';
 import type { AddInitial } from './AddReservation';
 
@@ -24,23 +24,26 @@ const chip = (on: boolean) =>
 /** Godzina do formularza („9:30” → „09:30”). */
 const hhmm = (min: number) => hm(min).padStart(5, '0');
 
-/** Czynne sale ze stolikami i ich stoliki (bez usuniętych). */
-function onFloor(rooms: Room[], tables: Table[]) {
-  const live = tables.filter((t) => !t.archived);
-  const open = rooms.filter((r) => r.active && live.some((t) => t.room_id === r.id));
-  return { rooms: open, tables: live.filter((t) => open.some((r) => r.id === t.room_id)) };
+const ACTIVE = new Set(['pending', 'confirmed', 'seated']);
+
+/** Sale i stoliki na planie: czynne (bez usuniętych), a nieczynne i usunięte tylko, gdy mają tego dnia aktywne rezerwacje (jak Grafik). */
+function onFloor(rooms: Room[], tables: Table[], rows: ReservationRow[]) {
+  const used = new Set(rows.filter((r) => ACTIVE.has(r.status)).map((r) => r.table_id));
+  const active = new Set(rooms.filter((r) => r.active).map((r) => r.id));
+  const shown = tables.filter((t) => (!t.archived && active.has(t.room_id)) || used.has(t.id));
+  return { rooms: rooms.filter((r) => shown.some((t) => t.room_id === r.id)), tables: shown };
 }
 
-const toFloor = (rows: ReservationRow[], dayStart: number): FloorRes[] => rows.map((r) => ({
+const toFloor = (rows: ReservationRow[], date: string): FloorRes[] => rows.map((r) => ({
   id: r.id, table_id: r.table_id, status: r.status, party: r.party, name: r.guest_name,
-  s: (Date.parse(r.starts_at) - dayStart) / 60_000, e: (Date.parse(r.ends_at) - dayStart) / 60_000,
+  s: warsawMinutes(Date.parse(r.starts_at), date), e: warsawMinutes(Date.parse(r.ends_at), date),
 }));
 
 /** „Teraz 18:40: 5 z 10 stolików wolnych, w ciągu godziny przychodzą 3 rezerwacje.” */
-export function floorSummary(allRooms: Room[], allTables: Table[], rows: ReservationRow[], dayStart: number, now: number): string {
-  const { tables } = onFloor(allRooms, allTables);
-  const fr = toFloor(rows, dayStart);
-  const t = Math.floor((now - dayStart) / 60_000);
+export function floorSummary(allRooms: Room[], allTables: Table[], rows: ReservationRow[], date: string, now: number): string {
+  const { tables } = onFloor(allRooms, allTables, rows);
+  const fr = toFloor(rows, date);
+  const t = Math.floor(warsawMinutes(now, date));
   const free = tables.filter((tb) => ['free', 'soon'].includes(tableState(tb.id, fr, t, true).kind)).length;
   const soon = fr.filter((r) => (r.status === 'pending' || r.status === 'confirmed') && r.s > t && r.s - t <= 60).length;
   return `Teraz ${hm(t)}: ${free} z ${tables.length} ${plural(tables.length, 'stolika', 'stolików', 'stolików')} ${free === 1 ? 'wolny' : 'wolnych'}, `
@@ -58,7 +61,6 @@ type Props = {
   date: string;
   today: string;
   now: number;
-  dayStart: number;
   selectedId: string | null;
   busy: boolean;
   planHref: string;
@@ -68,7 +70,7 @@ type Props = {
 };
 
 export default function FloorView({
-  rooms: allRooms, tables: allTables, rows, durations, span, date, today, now, dayStart, selectedId, busy, planHref, onSelect, onStatus, onAdd,
+  rooms: allRooms, tables: allTables, rows, durations, span, date, today, now, selectedId, busy, planHref, onSelect, onStatus, onAdd,
 }: Props) {
   // null = „Teraz” (dziś) albo pierwsza godzina (inny dzień).
   const [when, setWhen] = useState<number | null>(null);
@@ -78,12 +80,12 @@ export default function FloorView({
   // Dolny arkusz na telefonie.
   const [sheet, setSheet] = useState<'call' | 'table' | null>('call');
 
-  const { rooms, tables } = onFloor(allRooms, allTables);
+  const { rooms, tables } = onFloor(allRooms, allTables, rows);
   const room = rooms.find((r) => r.id === roomId) ?? rooms[0];
   if (!room) return <p className="text-spoot-ink2">Żadna czynna sala nie ma stolików. Włącz salę w „Sale i zasady”.</p>;
 
-  const fr = toFloor(rows, dayStart);
-  const nowMin = date === today ? Math.floor((now - dayStart) / 60_000) : null;
+  const fr = toFloor(rows, date);
+  const nowMin = date === today ? Math.floor(warsawMinutes(now, date)) : null;
   const times = showTimes(span, nowMin);
   const at = when != null && times.includes(when) ? when : null;
   const live = at == null && nowMin != null;
@@ -91,10 +93,12 @@ export default function FloorView({
   const closeMin = span?.[1] ?? null;
   const durMin = durationFor(durations, party);
   const state = (id: string) => tableState(id, fr, t, live);
-  const fits = new Map(tables.map((tb) => [tb.id, fitFor(tb, fr, t, party, durMin, closeMin, live)]));
-  const call = party ? callList(tables, fr, t, party, durMin, closeMin, live) : null;
+  // „Teraz” wpisuje się od najbliższego kwadransa (jak formularz), więc i „Pasuje” liczymy od niego.
+  const from = live ? Math.ceil(t / 15) * 15 : t;
+  const fits = new Map(tables.map((tb) => [tb.id, fitFor(tb, fr, from, party, durMin, closeMin, live)]));
+  const call = party ? callList(tables, fr, from, party, durMin, closeMin, live) : null;
   const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? '';
-  const time = live ? undefined : hhmm(t); // „Teraz” → formularz sam bierze najbliższy kwadrans
+  const time = hhmm(from);
   const add = (initial: AddInitial) => { setSheet(null); onAdd(initial); };
   const sel = tables.find((tb) => tb.id === tableId) ?? null;
 
@@ -152,7 +156,7 @@ export default function FloorView({
           {live && st.kind === 'soon' && (
             <>
               <Btn disabled={busy} onClick={() => onStatus(r.id, 'seated')}>Przyszli</Btn>
-              <Btn variant="outline" onClick={() => add(walkin)}>Posadź kogoś do {hm(r.s)}</Btn>
+              <Btn variant="outline" onClick={() => add({ ...walkin, until: rows.find((x) => x.id === r.id)?.starts_at })}>Posadź kogoś do {hm(r.s)}</Btn>
             </>
           )}
           {st.kind === 'busy' && r.status === 'seated' && <Btn disabled={busy} onClick={() => onStatus(r.id, 'finished')}>Wyszli, zwolnij stolik</Btn>}
@@ -231,7 +235,7 @@ export default function FloorView({
               {call && (
                 <>
                   <p className="text-[15px] font-bold">
-                    {peoplePl(party)} · {live ? 'teraz' : `o ${hm(t)}`} do {hm(call.end)} ({durLabel(durMin)})
+                    {peoplePl(party)} · {live && from === t ? 'teraz' : `o ${hm(from)}`} do {hm(call.end)} ({durLabel(durMin)})
                   </p>
                   {call.fits.map(({ table: tb, fit }) => (
                     <div key={tb.id} className="flex min-h-14 items-center gap-2.5 rounded-xl bg-[#e3efe8] py-2 pl-3 pr-2">

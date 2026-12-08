@@ -19,4 +19,9 @@ assert.deepEqual(firstFree([t], 2, 2, 5), { x: 0.5, y: 4 });
 assert.deepEqual(firstFree([t], 20, 1, 16), { x: 0.5, y: 4 }); // szerszy niż plan: pod spodem
 assert.deepEqual(firstFree([{ x: 5, y: 3, w: 2, h: 2 }], 2, 2, 16), { x: 0.5, y: 0.5 });
 
+
+// Nazwa najwyżej 12 znaków, miejsce w granicach bazy.
+assert.equal(nextName(['Stolik przy 9'.slice(0, 12)], []).length <= 12, true);
+assert.equal(nextName(['Okno lewe 99'], ['Okno lewe 99']), 'Okno lewe100');
+assert.deepEqual(firstFree([{ x: 0, y: 0, w: 20, h: 200 }], 2, 2, 16), { x: 0.5, y: 0.5 });
 console.log('plan: OK');

@@ -1,6 +1,6 @@
 // Uruchom: node components/owner/reservations/day.test.ts
 import assert from 'node:assert/strict';
-import { dayLabel, durLabel, gridHours, nightTail, openSpan, peopleGen, plural, relDay, seatsPl, shiftDate, weekdayKey } from './day.ts';
+import { dayLabel, durLabel, gridHours, nightTail, openSpan, peopleGen, plural, relDay, seatsPl, shiftDate, warsawMinutes, weekdayKey } from './day.ts';
 
 assert.deepEqual(openSpan({ open: '12:00', close: '22:30' }), [720, 1350]);
 assert.deepEqual(openSpan({ open: '18:00', close: '02:00' }), [1080, 1560]); // zamknięcie po północy
@@ -37,4 +37,11 @@ assert.equal(peopleGen(4), '4 osób');
 assert.equal(durLabel(90), '1,5 godz.');
 assert.equal(durLabel(30), '30 min');
 assert.equal(durLabel(1440), '1 dzień');
+
+// Minuty na zegarze: zwykły dzień, po północy i dni zmiany czasu (28.03 i 31.10.2027).
+assert.equal(warsawMinutes(Date.parse('2026-12-12T18:00:00Z'), '2026-12-12'), 19 * 60);
+assert.equal(warsawMinutes(Date.parse('2026-12-13T00:30:00Z'), '2026-12-12'), 25 * 60 + 30);
+assert.equal(warsawMinutes(Date.parse('2027-03-28T17:00:00Z'), '2027-03-28'), 19 * 60);
+assert.equal(warsawMinutes(Date.parse('2027-10-31T18:00:00Z'), '2027-10-31'), 19 * 60);
+assert.equal(warsawMinutes(Date.parse('2026-12-12T18:00:30Z'), '2026-12-12'), 19 * 60 + 0.5);
 console.log('ok');

@@ -44,6 +44,10 @@ assert.equal(tableState('S7', rows, H(19), false).kind, 'free');
 assert.equal(tableState('S2', rows, now, true).sub, 'do 20:15'); // odwołana się nie liczy
 assert.deepEqual(tableState('S2', rows, H(19) + 30, false), { kind: 'soon', res: rows[5], sub: '20:15' });
 assert.equal(tableState('S9', rows, now, true).sub, 'wolny');
+// Przyszli przed godziną rezerwacji (19:00, posadzeni 18:40): na żywo zajęty, nie „za chwilę”.
+const early = [res('wcześniej', 'S4', 19, 21, 'seated')];
+assert.deepEqual(tableState('S4', early, now, true), { kind: 'busy', res: early[0], sub: 'do 21:00' });
+assert.equal(tableState('S4', early, now, false).kind, 'soon'); // inna godzina: liczy się czas rezerwacji
 
 // Pasuje / na krócej.
 const S2 = { id: 'S2', seats: 2 }, S4 = { id: 'S4', seats: 4 }, S6 = { id: 'S6', seats: 6 };

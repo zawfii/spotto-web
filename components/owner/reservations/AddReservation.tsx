@@ -18,8 +18,8 @@ function nextQuarter() {
   return `${pad(Math.floor(q / 60))}:${pad(q % 60)}`;
 }
 
-/** Wypełnienie z widoku „Sala” (godzina „HH:MM”). */
-export type AddInitial = { time?: string; party?: number; tableId?: string; source?: 'phone' | 'walkin' };
+/** Wypełnienie z widoku „Sala” (godzina „HH:MM”; `until` = gość z ulicy tylko do tej chwili ISO, przed następną rezerwacją stolika). */
+export type AddInitial = { time?: string; party?: number; tableId?: string; source?: 'phone' | 'walkin'; until?: string };
 
 type Props = {
   date: string;
@@ -45,6 +45,7 @@ export default function AddReservation({ date, initial, rooms, tables, durations
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const walkin = source === 'walkin';
+  const until = walkin && initial?.until && tableId === initial.tableId ? initial.until : null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -62,6 +63,7 @@ export default function AddReservation({ date, initial, rooms, tables, durations
       name: name.trim() || undefined,
       phone: phone.trim() ? msisdn : undefined,
       note: note.trim() || undefined,
+      until: until ?? undefined,
     });
     setBusy(false);
     setError(err || null);
@@ -127,7 +129,7 @@ export default function AddReservation({ date, initial, rooms, tables, durations
               })}
             </select>
           </label>
-          {party >= 1 && <span className="text-sm">Dla {peopleGen(party)} wizyta trwa {durLabel(durationFor(durations, party))}.</span>}
+          {party >= 1 && <span className="text-sm">{until ? `Stolik jest wolny do ${warsawTime(until)}, więc wizyta do tej godziny.` : `Dla ${peopleGen(party)} wizyta trwa ${durLabel(durationFor(durations, party))}.`}</span>}
           <span className="text-[13px] leading-[18px] text-spoot-ink2">
             Zajęty stolik też da się wybrać. Panel wtedy ostrzeże, że dwie rezerwacje się nakładają, i poprosi o potwierdzenie.
           </span>

@@ -79,7 +79,8 @@ const mine = (tableId: string, rows: FloorRes[]) =>
  */
 export function tableState(tableId: string, rows: FloorRes[], t: number, live: boolean): TableState {
   const list = mine(tableId, rows);
-  const seated = list.find((r) => r.status === 'seated' && r.s <= t && (t < r.e || live));
+  // Posadzeni na żywo zajmują stolik zawsze: także przed godziną rezerwacji (przyszli wcześniej) i po czasie.
+  const seated = list.find((r) => r.status === 'seated' && (live || (r.s <= t && t < r.e)));
   if (seated) return { kind: 'busy', res: seated, sub: t < seated.e ? `do ${hm(seated.e)}` : 'po czasie' };
   const active = list.find((r) => r.s <= t && t < r.e);
   if (active) {

@@ -60,3 +60,16 @@ export function gridHours(span: [number, number] | null, rows: [number, number][
 /** Ile minut po północy dnia `date` trwa jeszcze noc poprzedniego dnia (bar czynny do 2:00 → 120). Te rezerwacje należą do wczoraj. */
 export const nightTail = (hours: Record<string, DayHours> | null, date: string) =>
   Math.max(0, (openSpan(hours?.[weekdayKey(shiftDate(date, -1))])?.[1] ?? 0) - 1440);
+
+const WAW = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+/**
+ * Minuty „na zegarze” w Warszawie od północy dnia `date` (po północy > 1440). Nie odejmowanie od północy:
+ * w dni zmiany czasu doba ma 23 albo 25 h, a godziny otwarcia i rezerwacji są na zegarze.
+ */
+export function warsawMinutes(ms: number, date: string): number {
+  const p = Object.fromEntries(WAW.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  const wall = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) + (((ms % 60_000) + 60_000) % 60_000);
+  return (wall - Date.parse(`${date}T00:00:00Z`)) / 60_000;
+}

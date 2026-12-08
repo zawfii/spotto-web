@@ -65,7 +65,10 @@ export default function FloorPlan({ room, tables, state, fit, dim, selected, onP
     const spots = autoPlace(sizes, laid.length || decor.length ? content.h + 2 : 1.5, Math.max(MIN_W, content.w));
     loose.forEach((t, i) => laid.push({ t, ...spots[i], ...sizes[i] }));
   }
-  const size = planSize([...laid, ...decor], 1, MIN_W, MIN_H);
+  // Pół kratki zapasu z lewej i u góry: krzesła stolika postawionego przy samej krawędzi (x = 0) nie są ucięte.
+  const O = 0.5;
+  const raw = planSize([...laid, ...decor], 1, MIN_W, MIN_H);
+  const size = { w: raw.w + O, h: raw.h + O };
   const cell = width ? Math.max(20, Math.min(CELL, width / size.w)) : CELL;
   const big = cell >= 32; // podpis pod nazwą tylko, gdy się mieści
 
@@ -80,7 +83,7 @@ export default function FloorPlan({ room, tables, state, fit, dim, selected, onP
             <span
               key={i}
               className={`absolute flex items-center justify-center overflow-hidden rounded-lg text-center font-display font-bold text-spoot-ink2 ${d.dashed ? 'border-[1.5px] border-dashed border-spoot-ink/[.45]' : 'bg-spoot-card'}`}
-              style={{ left: d.x * cell, top: d.y * cell, width: d.w * cell, height: d.h * cell, fontSize: big ? 12 : 11 }}
+              style={{ left: (d.x + O) * cell, top: (d.y + O) * cell, width: d.w * cell, height: d.h * cell, fontSize: big ? 12 : 11 }}
             >
               {d.label}
             </span>
@@ -90,7 +93,7 @@ export default function FloorPlan({ room, tables, state, fit, dim, selected, onP
             const f = fit(t.id);
             const off = dim && !f ? 'opacity-[.35]' : '';
             const on = selected === t.id;
-            const [left, top, wd, ht] = [x * cell, y * cell, w * cell, h * cell];
+            const [left, top, wd, ht] = [(x + O) * cell, (y + O) * cell, w * cell, h * cell];
             const r = 0.2 * cell;
             return (
               <Fragment key={t.id}>
@@ -103,7 +106,7 @@ export default function FloorPlan({ room, tables, state, fit, dim, selected, onP
                   onClick={() => onPick(t.id)}
                   aria-pressed={on}
                   aria-label={`${t.name}, ${seatsPl(t.seats)}, ${say(s)}${f ? (f.full ? ', pasuje' : `, pasuje do ${hm(f.until!)}`) : ''}`}
-                  className={`absolute flex flex-col items-center justify-center p-0 ${t.shape === 'round' ? 'rounded-full' : big ? 'rounded-xl' : 'rounded-lg'} ${LOOK[s.kind]} ${off} ${on ? 'outline outline-[3px] outline-offset-4 outline-spoot-ink' : ''} focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-spoot-orange`}
+                  className={`absolute flex flex-col items-center justify-center p-0 before:absolute before:-inset-1.5 before:content-[''] ${t.shape === 'round' ? 'rounded-full' : big ? 'rounded-xl' : 'rounded-lg'} ${LOOK[s.kind]} ${off} ${on ? 'outline outline-[3px] outline-offset-4 outline-spoot-ink' : ''} focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-spoot-orange`}
                   style={{ left, top, width: wd, height: ht }}
                 >
                   <span className={`font-display font-extrabold ${big ? 'text-[15px] leading-[18px]' : 'text-xs leading-[14px]'}`}>{t.name}</span>

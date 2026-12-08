@@ -3,7 +3,7 @@
 // Rezerwacje stolików: grafik dnia (stoliki × godziny) albo lista, nowe rezerwacje online na żywo (Realtime + co 30 s),
 // dźwięk po „Włącz dźwięk”. Czytamy wprost z bazy (RLS: właściciel), każda zmiana idzie przez funkcję `reservations`.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useOwnerVenue } from '@/lib/owner-client';
@@ -17,7 +17,7 @@ import DayGrid from '@/components/owner/reservations/DayGrid';
 import DayList from '@/components/owner/reservations/DayList';
 import AddReservation, { type AddInitial } from '@/components/owner/reservations/AddReservation';
 import FloorView, { floorSummary } from '@/components/owner/reservations/FloorView';
-import { dayLabel, gridHours, nightTail, openSpan, plural, relDay, seatsPl, shiftDate, weekdayKey, type DayHours } from '@/components/owner/reservations/day';
+import { dayLabel, gridHours, nightTail, openSpan, plural, relDay, seatsPl, shiftDate, warsawMinutes, weekdayKey, type DayHours } from '@/components/owner/reservations/day';
 
 const COLS = 'id, table_id, starts_at, ends_at, party, status, source, guest_name, guest_phone, note, overlap_ok, seen_at, cancelled_by, created_at';
 const COUNTED: ResStatus[] = ['pending', 'confirmed', 'seated', 'finished'];
@@ -89,14 +89,13 @@ export default function ReservationsPage() {
   const hoursMap = setup?.hours ?? null;
   const bizDate = (ms: number) => {
     const d = warsawDate(new Date(ms));
-    return (ms - warsawInstant(d, 0).getTime()) / 60_000 < nightTail(hoursMap, d) ? shiftDate(d, -1) : d;
+    return warsawMinutes(ms, d) < nightTail(hoursMap, d) ? shiftDate(d, -1) : d;
   };
   const today = bizDate(now);
   const date = picked ?? today;
   const span = openSpan(hoursMap?.[weekdayKey(date)]);
   const startMin = nightTail(hoursMap, date);
   const endMin = Math.max(1440, span?.[1] ?? 0);
-  const dayStart = useMemo(() => warsawInstant(date, 0).getTime(), [date]);
   const ready = !!setup;
 
   const loadRows = useCallback(async () => {
@@ -198,7 +197,9 @@ export default function ReservationsPage() {
     let calDate = body.date;
     if (body.source === 'phone' && typeof body.date === 'string' && typeof body.time === 'string') {
       const min = Number(body.time.slice(0, 2)) * 60 + Number(body.time.slice(3, 5));
-      if (min < nightTail(hoursMap, shiftDate(body.date, 1))) calDate = shiftDate(body.date, 1);
+      // Dzień czynny po północy (18:00–2:00): godzina przed otwarciem to noc po północy, także sama 2:00.
+      const sp = openSpan(hoursMap?.[weekdayKey(body.date)]);
+      if (sp && sp[1] > 1440 && min < sp[0]) calDate = shiftDate(body.date, 1);
     }
     const r = await venueCall({ ...body, date: calDate, place_id: placeId }, 'Ten stolik jest wtedy zajęty. Dopisać mimo to?');
     if (!r) return '';
@@ -234,7 +235,7 @@ export default function ReservationsPage() {
   const counted = rows.filter((r) => COUNTED.includes(r.status));
   const guests = counted.reduce((sum, r) => sum + r.party, 0);
   const rel = relDay(date, today);
-  const minutes = (iso: string) => (Date.parse(iso) - dayStart) / 60_000;
+  const minutes = (iso: string) => warsawMinutes(Date.parse(iso), date);
   const hours = gridHours(span, rows.filter((r) => r.status !== 'cancelled' && r.status !== 'rejected').map((r) => [minutes(r.starts_at), minutes(r.ends_at)]));
   const when = (r: ReservationRow) => {
     const d = warsawDate(new Date(r.starts_at));
@@ -248,7 +249,7 @@ export default function ReservationsPage() {
         eyebrow={place?.name?.toUpperCase() ?? ''}
         title="Rezerwacje"
         sub={view === 'floor' && date === today && liveTables.length > 0
-          ? floorSummary(setup.rooms, setup.tables, rows, dayStart, now)
+          ? floorSummary(setup.rooms, setup.tables, rows, date, now)
           : `${rel ? cap(rel) : cap(dayLabel(date))}: ${counted.length} ${plural(counted.length, 'rezerwacja', 'rezerwacje', 'rezerwacji')}, razem ${guests} ${guests === 1 ? 'gość' : 'gości'}.`}
       >
         {sound ? (
@@ -364,9 +365,9 @@ export default function ReservationsPage() {
               rooms={setup.rooms}
               tables={setup.tables}
               rows={rows}
-              dayStart={dayStart}
+              date={date}
               hours={hours}
-              nowMin={date === today ? (now - dayStart) / 60_000 : null}
+              nowMin={date === today ? warsawMinutes(now, date) : null}
               selectedId={selectedId}
               onSelect={setSelectedId}
             />
@@ -380,7 +381,6 @@ export default function ReservationsPage() {
               date={date}
               today={today}
               now={now}
-              dayStart={dayStart}
               selectedId={selectedId}
               busy={busy}
               planHref={`${pathname}/plan`}

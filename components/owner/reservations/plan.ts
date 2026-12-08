@@ -19,7 +19,8 @@ export function nextName(room: string[], all: string[]): string {
   const style = [...room].reverse().concat(all).map((n) => n.trim().match(NUM)).find((m) => m);
   const prefix = style ? style[1] : 'S';
   const nums = all.map((n) => n.trim().match(NUM)).filter((m) => m && m[1].toUpperCase() === prefix.toUpperCase()).map((m) => Number(m![2]));
-  return `${prefix}${Math.max(0, ...nums) + 1}`;
+  const num = String(Math.max(0, ...nums) + 1);
+  return prefix.slice(0, 12 - num.length) + num; // nazwa ma najwyżej 12 znaków
 }
 
 /** Pierwsze wolne miejsce (wierszami od lewego górnego rogu) na prostokąt w×h; gdy brak, pod wszystkim (plan urośnie). */
@@ -27,5 +28,7 @@ export function firstFree(taken: Rect[], w: number, h: number, planW: number): {
   const hits = (x: number, y: number) =>
     taken.some((r) => x < r.x + r.w + GAP && r.x < x + w + GAP && y < r.y + r.h + GAP && r.y < y + h + GAP);
   const maxX = Math.max(planW - w - EDGE, EDGE);
-  for (let y = EDGE; ; y += STEP) for (let x = EDGE; x <= maxX; x += STEP) if (!hits(x, y)) return { x, y };
+  // Baza przyjmuje pozycję do 200 kratek; plan tak duży to i tak pomyłka, więc wtedy po prostu w rogu.
+  for (let y = EDGE; y <= 200 - h; y += STEP) for (let x = EDGE; x <= maxX; x += STEP) if (!hits(x, y)) return { x, y };
+  return { x: EDGE, y: EDGE };
 }

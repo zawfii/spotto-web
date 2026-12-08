@@ -149,6 +149,7 @@ export default function ReservationPlanPage() {
   const up = () => { drag.current = null; };
 
   function onKey(e: KeyboardEvent) {
+    if (saving) return;
     const a = ARROWS[e.key];
     if (!a || !sel) return;
     e.preventDefault();
@@ -262,7 +263,10 @@ export default function ReservationPlanPage() {
           ids.set(t.id, data.id);
           t.id = data.id;
         } else {
-          const { error: e } = await supabase.from('reservation_tables').update(row).eq('id', t.id);
+          // Tylko zmienione kolumny: nie nadpisuj nazwy czy miejsc zmienionych w międzyczasie w „Sale i zasady”.
+          const base = doneTables.get(t.id);
+          const patch = Object.fromEntries(KEYS.filter((k) => !base || base[k] !== t[k]).map((k) => [k, t[k]]));
+          const { error: e } = await supabase.from('reservation_tables').update(patch).eq('id', t.id);
           if (e) throw e;
         }
         doneTables.set(t.id, t);
@@ -282,6 +286,9 @@ export default function ReservationPlanPage() {
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   }
+
+  // W trakcie zapisu plan stoi: zmiana zrobiona teraz zginęłaby po nadpisaniu stanu wynikiem zapisu.
+  const lock = saving ? ' pointer-events-none opacity-60' : '';
 
   // Linki na tej stronie pytają przed wyjściem bez zapisu (beforeunload łapie tylko przeładowanie i zamknięcie karty).
   const leave = (e: MouseEvent) => {
@@ -325,7 +332,7 @@ export default function ReservationPlanPage() {
 
       {error && <div role="alert" className="rounded-2xl border-[1.5px] border-spoot-danger p-4 text-spoot-danger">{error}</div>}
 
-      <div className="flex flex-wrap gap-2">
+      <div className={`flex flex-wrap gap-2${lock}`}>
         <div role="tablist" aria-label="Sale" className="flex flex-wrap gap-2">
           {rooms.map((r) => (
             <button key={r.id} type="button" role="tab" aria-selected={r.id === roomId} onClick={() => { setRoomId(r.id); setSel(null); }}
@@ -346,7 +353,7 @@ export default function ReservationPlanPage() {
         </p>
       ) : (
         <>
-          <section aria-label="Dodaj na plan" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-spoot-card px-4 py-3">
+          <section aria-label="Dodaj na plan" className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-spoot-card px-4 py-3${lock}`}>
             <span className="font-display text-[11px] font-bold tracking-[1.2px]">DODAJ</span>
             {ADD_TABLES.map(([shape, seats, label, icon]) => (
               <button key={shape} type="button" onClick={() => addTable(shape, seats)} className={chipCls}>{icon}{label} · {seats}</button>
@@ -372,7 +379,7 @@ export default function ReservationPlanPage() {
             )}
           </section>
 
-          <div className="flex flex-wrap items-start gap-5">
+          <div className={`flex flex-wrap items-start gap-5${lock}`}>
             <section aria-label="Plan sali do ułożenia" className="flex min-w-0 flex-[1_1_608px] flex-col gap-2.5 rounded-2xl bg-spoot-card p-[18px]">
               {/* Zapas wokół planu, żeby krzesła stolika przy krawędzi nie były ucięte przez przewijanie. */}
               <div className="-mx-[18px] -mt-[18px] overflow-x-auto overflow-y-hidden p-[18px]">
