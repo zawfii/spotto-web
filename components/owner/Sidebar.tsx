@@ -12,6 +12,7 @@ import { NavIcon, NAV_ICONS } from './ui';
 const NAV = [
   { path: '', label: 'Pulpit', icon: NAV_ICONS.home },
   { path: '/orders', label: 'Zamówienia', icon: NAV_ICONS.bag },
+  { path: '/reservations', label: 'Rezerwacje', icon: NAV_ICONS.calendar },
   { path: '/menu', label: 'Menu', icon: NAV_ICONS.menu },
   { path: '/deals', label: 'Oferty', icon: NAV_ICONS.tag },
   { path: '/loyalty', label: 'Pieczątki', icon: NAV_ICONS.card },

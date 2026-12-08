@@ -36,7 +36,7 @@ export default function SettingsPage() {
   const [instagram, setInstagram] = useState('');
   const [menuUrl, setMenuUrl] = useState('');
   const [hours, setHours] = useState<Hours>(DEFAULT_HOURS);
-  // Rezerwacji jeszcze nie ma — przełącznik zniknął z ekranu, wartość z bazy przepisujemy bez zmian.
+  // Push do apki o nowej rezerwacji online (funkcja `reservations` sprawdza ten przełącznik).
   const [reservationNotif, setReservationNotif] = useState(true);
   // PIN żyje w venue_staff_pins (widoczny tylko dla właściciela); savedPin = stan w bazie.
   const [staffPin, setStaffPin] = useState('');
@@ -274,9 +274,16 @@ export default function SettingsPage() {
           </Card>
 
           <Card className="flex flex-col">
-            <div className="pb-3"><CardTitle>Dostęp personelu</CardTitle></div>
+            <div className="pb-3"><CardTitle>Powiadomienia i dostęp</CardTitle></div>
+            <label className="flex min-h-14 items-center gap-3 border-t border-spoot-line">
+              <span className="flex grow flex-col">
+                <span className="font-display font-bold">Rezerwacje</span>
+                <span className="text-xs text-spoot-ink2">Powiadomienie w apce o nowej rezerwacji online</span>
+              </span>
+              <input type="checkbox" checked={reservationNotif} onChange={e => setReservationNotif(e.target.checked)} className={checkCls} />
+            </label>
             <label className={`${labelCls} border-t border-spoot-line pt-3`}>
-              PIN
+              Dostęp personelu — PIN
               <input value={staffPin} onChange={e => setStaffPin(e.target.value)} inputMode="numeric" maxLength={8} placeholder="PIN np. 1234 — puste = brak blokady" className={inputCls} />
               <span className="font-body text-xs font-normal normal-case tracking-normal text-spoot-ink2">
                 W aplikacji na wspólnym telefonie PIN blokuje Menu, Oferty, Statystyki i Ustawienia. Bez PIN-u personel skanuje karty i widzi pulpit.

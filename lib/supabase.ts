@@ -276,3 +276,9 @@ export async function getOrdering(placeId: string): Promise<Ordering | null> {
   for (const l of links.sort((a, b) => a.position - b.position)) ordering.items[l.item_id]?.groups.push(l.group_id);
   return ordering;
 }
+
+// Rezerwacje stolików (lib/reservations.ts): lokal włączył je w panelu. Błąd = brak przycisku.
+export async function getReservable(placeId: string): Promise<boolean> {
+  const { data } = await supabase.from('reservation_settings').select('enabled').eq('place_id', placeId).maybeSingle();
+  return !!data?.enabled;
+}

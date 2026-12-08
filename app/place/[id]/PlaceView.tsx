@@ -3,7 +3,8 @@ import { cache, type CSSProperties, type ReactNode } from 'react';
 import { Manrope } from 'next/font/google';
 import Link from 'next/link';
 import { headers } from 'next/headers';
-import { getOrdering, getPlaceDeals, getPlaceExtras, getPlaceLinks, supabase, type PlaceDeal, type PlaceReview } from '@/lib/supabase';
+import { getOrdering, getPlaceDeals, getPlaceExtras, getPlaceLinks, getReservable, supabase, type PlaceDeal, type PlaceReview } from '@/lib/supabase';
+import { bookingPath } from '@/lib/reservations';
 import { pickMenuLang } from '@/lib/menu-lang';
 import { dishName, menuDishScores, menuPrice, ratingColor as circleColor, relativePl } from '@/lib/format';
 import { Wordmark } from '@/components/SpootLogo';
@@ -132,10 +133,11 @@ export async function PlaceView({ params, menuFirst = false }: PlacePageProps & 
     );
   }
 
-  const [{ reviews, menu }, links, rawDeals, ordering] = await Promise.all([
+  const [{ reviews, menu }, links, rawDeals, ordering, reservable] = await Promise.all([
     getExtras(place.id), getLinks(place.id), getPlaceDeals(place.id),
     // Zamawianie na odbiór tylko na karcie (link „Menu” z Google, kod QR) — tam jest koszyk.
     menuFirst ? getOrdering(place.id) : Promise.resolve(null),
+    getReservable(place.id),
   ]);
   // Widać dzisiejsze promocje, reszta pod „Promocje w inne dni”. Dzień tygodnia po warszawsku — serwer chodzi w UTC.
   const todayKey = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Europe/Warsaw' }).format(new Date()).toLowerCase();
@@ -203,6 +205,13 @@ export async function PlaceView({ params, menuFirst = false }: PlacePageProps & 
     rows.push(
       <InfoRow key="phone" icon={ICONS.phone} action={<a href={`tel:${String(place.phone).replace(/\s/g, '')}`} style={s.rowAction}>Zadzwoń</a>}>
         {place.phone}
+      </InfoRow>,
+    );
+  }
+  if (reservable) {
+    rows.push(
+      <InfoRow key="booking" icon={ICONS.calendar} action={<Link href={bookingPath(place)} style={s.rowAction}>Zarezerwuj</Link>}>
+        Rezerwacja stolika online
       </InfoRow>,
     );
   }
@@ -514,6 +523,7 @@ function ReviewRow({ r }: { r: PlaceReview }) {
 const ICONS = {
   pin: <><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></>,
   phone: <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" />,
+  calendar: <><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>,
   globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 2.5 15.3 0 18M12 3c-2.5 2.7-2.5 15.3 0 18" /></>,
   star: <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />,
   sparkle: <><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></>,
