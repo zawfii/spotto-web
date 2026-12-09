@@ -233,7 +233,7 @@ export default function LoyaltyPage() {
                   <label className="flex flex-col gap-1.5 border-t border-spoot-line pt-4">
                     <span className="font-display font-bold">Prezent za zgodę na wiadomości</span>
                     <input value={gift} onChange={e => setGift(e.target.value)} maxLength={60} placeholder="np. Darmowy deser" className={inputCls} />
-                    <span className="text-xs text-spoot-ink2">Gość z kartą w Wallet, który zgodzi się na wiadomości, dostaje go raz, przy pierwszym skanie od następnego dnia. Prezent zostaje, nawet jeśli gość potem wycofa zgodę. Puste pole oznacza brak prezentu.</span>
+                    <span className="text-xs text-spoot-ink2">Gość z kartą bez konta (w Wallet albo na stronie), który zgodzi się na wiadomości, dostaje go raz, przy pierwszym skanie od następnego dnia. Prezent zostaje, nawet jeśli gość potem wycofa zgodę. Puste pole oznacza brak prezentu, także dla gości, którzy jeszcze go nie odebrali.</span>
                   </label>
                 )}
               </>

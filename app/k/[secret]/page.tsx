@@ -101,7 +101,7 @@ export default async function GuestCardPage({ params }: Props) {
         />
         <StampStrip count={card.stamp_count} tiers={tiers} design={card.design} placeImageUrl={card.place_image_url} />
 
-        {gift?.from && (
+        {card.active && gift?.from && (
           <section aria-label="Prezent" style={s.gift}>
             <span style={s.eyebrow}>PREZENT ZA ZGODĘ NA WIADOMOŚCI</span>
             <span style={{ fontFamily: MANROPE, fontWeight: 700, fontSize: 18 }}>{gift.reward}</span>
