@@ -1,6 +1,6 @@
 // Uruchom: node lib/wallet-card.test.ts
 import assert from 'node:assert/strict';
-import { cardStorageKey, guestCardName, labelColor, parseCardCode, shortCode, stampLayout, storedCardId, withGuestCards } from './wallet-card.ts';
+import { cardStorageKey, giftReady, guestCardName, labelColor, parseCardCode, shortCode, stampLayout, storedCardId, withGuestCards } from './wallet-card.ts';
 
 const uuid = '3f2a9c1b-0000-4000-8000-000000000000';
 const place = '391d11f1-5945-4c70-a0c2-9ea26452f610';
@@ -66,3 +66,8 @@ assert.equal(labelColor({ bg: '#f0e0ca', accent: '#ff751f', ink: '#03271a' }), '
 assert.equal(labelColor({ bg: '#2b3a67', accent: '#f2c94c', ink: '#ffffff' }), '#f2c94c'); // granat
 
 console.log('wallet-card: ok');
+
+// Prezent od 10.12: 23:30 w Warszawie 9.12 jeszcze nie, 00:30 10.12 już tak.
+assert.equal(giftReady('2026-12-10', new Date('2026-12-09T22:30:00Z')), false);
+assert.equal(giftReady('2026-12-10', new Date('2026-12-09T23:30:00Z')), true);
+assert.equal(giftReady('2026-12-10', new Date('2026-12-11T12:00:00Z')), true);

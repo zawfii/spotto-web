@@ -68,6 +68,11 @@ export function rememberCard(placeId: string, secret: string) {
   }
 }
 
+/** Prezent za zgodę do odbioru już dziś? from to „RRRR-MM-DD” z get_guest_card, dzień liczony w Warszawie. */
+export function giftReady(from: string, now = new Date()): boolean {
+  return from <= now.toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
+}
+
 /** Plik .pkpass karty gościa (Edge Function guest-pass). */
 export function walletPassUrl(secret: string): string {
   return `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/guest-pass/pass/${secret}`;

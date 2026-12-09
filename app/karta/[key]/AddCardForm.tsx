@@ -11,9 +11,9 @@ const INK2 = '#1e3028';
 const DANGER = '#b3261e';
 const MANROPE = 'var(--font-manrope), sans-serif';
 
-type Props = { placeId: string; placeName: string };
+type Props = { placeId: string; placeName: string; gift: string | null };
 
-export default function AddCardForm({ placeId, placeName }: Props) {
+export default function AddCardForm({ placeId, placeName, gift }: Props) {
   const supabase = useMemo(
     () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!),
     [],
@@ -89,7 +89,10 @@ export default function AddCardForm({ placeId, placeName }: Props) {
             onChange={(e) => setConsent(e.target.checked)}
             style={{ width: 22, height: 22, margin: 0, flexShrink: 0, accentColor: GREEN }}
           />
-          <span>Chcę dostawać wiadomości od {placeName}</span>
+          <span>
+            Chcę dostawać wiadomości od {placeName}
+            {gift && <strong style={{ display: 'block', fontFamily: MANROPE, color: GREEN }}>W prezencie: {gift} przy następnej wizycie</strong>}
+          </span>
         </label>
         <p style={{ margin: '0 0 0 34px', fontSize: 13, lineHeight: '18px', color: INK2 }}>
           Lokal może wysłać najwyżej jedną wiadomość na dobę. Zgodę wycofasz w każdej chwili na stronie swojej karty.{' '}

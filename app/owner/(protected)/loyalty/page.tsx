@@ -31,6 +31,7 @@ export default function LoyaltyPage() {
   const [enabled, setEnabled] = useState(false);
   const [tiers, setTiers] = useState<{ stamps: string; reward: string }[]>([]);
   const [design, setDesign] = useState<LoyaltyCardDesign>({});
+  const [gift, setGift] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [uploading, setUploading] = useState<'image' | 'logo' | null>(null);
@@ -45,6 +46,7 @@ export default function LoyaltyPage() {
     setEnabled(venue.loyalty_enabled ?? false);
     setTiers((venue.loyalty_tiers ?? []).map(t => ({ stamps: String(t.stamps), reward: t.reward })));
     setDesign(venue.loyalty_card_design ?? {});
+    setGift(venue.consent_gift ?? '');
   }, [venue]);
 
   const loadCardholders = useCallback(async () => {
@@ -92,7 +94,7 @@ export default function LoyaltyPage() {
     setSaving(true);
     const { error } = await supabase
       .from('venue_details')
-      .update({ loyalty_enabled: enabled, loyalty_tiers: parsedTiers, loyalty_card_design: design })
+      .update({ loyalty_enabled: enabled, loyalty_tiers: parsedTiers, loyalty_card_design: design, consent_gift: gift.trim() || null })
       .eq('id', venue.id);
     setSaving(false);
     if (error) { alert('Nie udało się zapisać zmian. Spróbuj ponownie.'); return; }
@@ -227,6 +229,13 @@ export default function LoyaltyPage() {
                   </div>
                 ))}
                 <div><Btn variant="outline" size="sm" onClick={() => setTiers(prev => [...prev, { stamps: '', reward: '' }])}>Dodaj próg nagrody</Btn></div>
+                {walletOn && (
+                  <label className="flex flex-col gap-1.5 border-t border-spoot-line pt-4">
+                    <span className="font-display font-bold">Prezent za zgodę na wiadomości</span>
+                    <input value={gift} onChange={e => setGift(e.target.value)} maxLength={60} placeholder="np. Darmowy deser" className={inputCls} />
+                    <span className="text-xs text-spoot-ink2">Gość z kartą w Wallet, który zgodzi się na wiadomości, dostaje go raz, przy pierwszym skanie od następnego dnia. Prezent zostaje, nawet jeśli gość potem wycofa zgodę. Puste pole oznacza brak prezentu.</span>
+                  </label>
+                )}
               </>
             )}
             {!enabled && <p className="text-spoot-ink2">Włącz program i zapisz, żeby goście mogli zbierać pieczątki.</p>}
@@ -418,6 +427,11 @@ export default function LoyaltyPage() {
                 <span className="text-spoot-ink2">
                   {scan.result.redeemed ? scan.result.reward_description || 'Gość może odebrać nagrodę.' : `${scan.result.stamp_count}/${scan.result.max_stamps} pieczątek`}
                 </span>
+                {scan.result.consent_gift && (
+                  <p className="w-full rounded-2xl border-2 border-spoot-green px-4 py-3 font-display font-bold">
+                    Wydaj prezent za zgodę na wiadomości: {scan.result.consent_gift}
+                  </p>
+                )}
                 <Btn onClick={() => setScan({ step: 'scanning' })}>Skanuj następnego</Btn>
               </div>
             )}

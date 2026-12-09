@@ -7,7 +7,7 @@ import QRCode from 'qrcode';
 import { supabase } from '@/lib/supabase';
 import { pluralPl } from '@/lib/format';
 import { maxTierStamps, nextRewardLabel, UUID_RE, type LoyaltyCardDesign, type LoyaltyTier } from '@/lib/owner-loyalty';
-import { shortCode } from '@/lib/wallet-card';
+import { giftReady, shortCode } from '@/lib/wallet-card';
 import LoyaltyCardFace from '@/components/owner/LoyaltyCardFace';
 import { Wordmark } from '@/components/SpootLogo';
 import CardClient from './CardClient';
@@ -39,6 +39,7 @@ type GuestCard = {
   design: LoyaltyCardDesign | null;
   messages_consent: boolean;
   last_message: { body: string; created_at: string } | null;
+  consent_gift: { reward: string; from: string | null } | null;
   active: boolean;
 };
 
@@ -70,6 +71,8 @@ export default async function GuestCardPage({ params }: Props) {
   const tiers = [...(card.tiers ?? [])].sort((a, b) => a.stamps - b.stamps);
   const qr = await QRCode.toString(`SPK:${card.id}`, { type: 'svg', margin: 2, width: 216, color: { dark: '#000000', light: '#ffffff' } });
   const message = card.messages_consent ? card.last_message : null;
+  // null = brak prezentu albo wydany; from null = oferta przy przełączniku zgody; z datą = do odbioru.
+  const gift = card.consent_gift;
   const messageDate = message
     ? new Date(message.created_at).toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Warsaw' })
     : null;
@@ -98,6 +101,16 @@ export default async function GuestCardPage({ params }: Props) {
         />
         <StampStrip count={card.stamp_count} tiers={tiers} design={card.design} placeImageUrl={card.place_image_url} />
 
+        {gift?.from && (
+          <section aria-label="Prezent" style={s.gift}>
+            <span style={s.eyebrow}>PREZENT ZA ZGODĘ NA WIADOMOŚCI</span>
+            <span style={{ fontFamily: MANROPE, fontWeight: 700, fontSize: 18 }}>{gift.reward}</span>
+            <span style={{ fontSize: 14, color: INK2 }}>
+              {giftReady(gift.from) ? 'Pokaż kod przy kasie, obsługa wyda prezent.' : 'Do odbioru od jutra. Pokaż wtedy kod przy kasie.'}
+            </span>
+          </section>
+        )}
+
         {card.active && (
           <section aria-label="Kod karty" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
             {/* SVG z biblioteki qrcode, z naszego id — bez treści od użytkownika. */}
@@ -107,7 +120,7 @@ export default async function GuestCardPage({ params }: Props) {
           </section>
         )}
 
-        <CardClient placeId={card.place_id} placeName={card.place_name} secret={card.secret} consent={card.messages_consent} />
+        <CardClient placeId={card.place_id} placeName={card.place_name} secret={card.secret} consent={card.messages_consent} giftOffer={gift && !gift.from ? gift.reward : null} />
 
         {message && (
           <section style={s.section}>
@@ -152,5 +165,6 @@ const s: Record<string, CSSProperties> = {
   h2: { margin: 0, fontFamily: MANROPE, fontWeight: 700, fontSize: 18 },
   section: { display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 },
   note: { margin: 0, background: CARD, borderRadius: 16, padding: 20, fontSize: 15, lineHeight: '22px' },
+  gift: { display: 'flex', flexDirection: 'column', gap: 4, background: '#ffffff', border: `2px solid ${GREEN}`, borderRadius: 16, padding: '16px 20px' },
   tier: { background: CARD, borderRadius: 16, padding: '14px 16px', display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 15 },
 };

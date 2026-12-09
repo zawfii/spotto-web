@@ -12,6 +12,7 @@ export type OwnerVenueRow = {
   loyalty_tiers: LoyaltyTier[] | null;
   loyalty_card_design: LoyaltyCardDesign | null;
   wallet_card_enabled: boolean | null;
+  consent_gift: string | null;
 };
 
 export type OwnerPlace = { name: string; category: string | null; district: string | null; image_url: string | null; slug: string | null };
@@ -42,7 +43,7 @@ export function useOwnerVenue() {
       setUserId(user.id);
       const { data: vd } = await supabase
         .from('venue_details')
-        .select('id, place_id, loyalty_enabled, loyalty_tiers, loyalty_card_design, wallet_card_enabled')
+        .select('id, place_id, loyalty_enabled, loyalty_tiers, loyalty_card_design, wallet_card_enabled, consent_gift')
         .eq('owner_id', user.id)
         .eq('place_id', placeId)
         .maybeSingle();

@@ -30,6 +30,7 @@ type WalletVenue = {
   place_image_url: string | null;
   tiers: LoyaltyTier[] | null;
   design: LoyaltyCardDesign | null;
+  consent_gift: string | null;
   active: boolean | null;
 };
 
@@ -83,7 +84,7 @@ export default async function WalletCardPage({ params }: Props) {
               design={venue.design}
               placeImageUrl={venue.place_image_url}
             />
-            <AddCardForm placeId={venue.place_id} placeName={venue.place_name} />
+            <AddCardForm placeId={venue.place_id} placeName={venue.place_name} gift={venue.consent_gift} />
             <section style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 }}>
               <h2 style={s.h2}>Nagrody</h2>
               <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>

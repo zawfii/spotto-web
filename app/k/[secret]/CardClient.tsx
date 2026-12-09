@@ -7,9 +7,9 @@ import { rememberCard, walletPassUrl } from '@/lib/wallet-card';
 
 const DANGER = '#b3261e';
 
-type Props = { placeId: string; placeName: string; secret: string; consent: boolean };
+type Props = { placeId: string; placeName: string; secret: string; consent: boolean; giftOffer: string | null };
 
-export default function CardClient({ placeId, placeName, secret, consent }: Props) {
+export default function CardClient({ placeId, placeName, secret, consent, giftOffer }: Props) {
   const supabase = useMemo(
     () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!),
     [],
@@ -59,6 +59,7 @@ export default function CardClient({ placeId, placeName, secret, consent }: Prop
       <label className="flex min-h-[52px] cursor-pointer items-center gap-3 rounded-2xl bg-spoot-card px-4 py-3">
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="font-display text-[15px] font-bold">Wiadomości od {placeName}</span>
+          {giftOffer && <span className="font-display text-[13px] font-bold leading-[18px] text-spoot-green">W prezencie: {giftOffer} przy następnej wizycie</span>}
           <span className="text-[13px] leading-[18px] text-spoot-ink2">Najwyżej jedna na dobę. Możesz to zmienić w każdej chwili.</span>
         </span>
         <input

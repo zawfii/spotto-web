@@ -17,6 +17,7 @@ export type AddStampResult = {
   redeemed: boolean;
   is_final: boolean;
   reward_description: string;
+  consent_gift?: string; // karta gościa: prezent za zgodę na wiadomości do wydania przy tym skanie
 };
 
 export const DARK_INK = '#03271a';
